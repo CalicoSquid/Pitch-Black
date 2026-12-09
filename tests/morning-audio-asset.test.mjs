@@ -16,15 +16,16 @@ test('sunrise ships the compact local morning field recording, not the supplied 
 })
 
 test('morning audio is local, documented as CC0, and wired into sunrise rather than an external runtime URL', async () => {
-  const [controller, sources, publicSources] = await Promise.all([
+  // AUDIO_SOURCES.md is the single licence record (the old public/audio/SOURCES.md
+  // duplicate was removed in v1.69.0).
+  const [controller, sources] = await Promise.all([
     readFile(new URL('../src/sunrise/sunriseAudio.ts', import.meta.url), 'utf8'),
     readFile(new URL('../AUDIO_SOURCES.md', import.meta.url), 'utf8'),
-    readFile(new URL('../public/audio/SOURCES.md', import.meta.url), 'utf8'),
   ])
 
   assert.ok(controller.includes("'/audio/summer-dawn-birds-phoenix-arizona.mp3'"))
   assert.equal(/freesound\.org|http:\/\/|https:\/\//i.test(controller), false, 'runtime controller must use only the bundled asset')
   assert.ok(sources.includes('Freesound sound 395322'))
   assert.ok(sources.includes('Creative Commons 0 (CC0 1.0)'))
-  assert.ok(publicSources.includes('sounds/395322/'))
+  assert.ok(sources.includes('sounds/395322/'), 'the source page link must be recorded')
 })

@@ -38,11 +38,22 @@ export function loadPitchAudioAsset(audioCtx: AudioContext, fileName: string) {
 }
 
 
+/** Owl call phrases; slice offsets live in RareEventLayers' playOwlCall. Rename the
+ * file (not just replace it) whenever those offsets change, so cache-first clients
+ * never pair new offsets with an old cached recording. */
+export const OWL_CALL_FILE = 'owl-field-v2.mp3'
+
+/** Ember fire bed, loaded only when a fire is actually burning. */
+export const EMBER_FIRE_FILE = 'ember-fire-loop.mp3'
+
+/** Snow wind bed, loaded only when Snow audio is needed. */
+export const SNOW_WIND_FILE = 'snow-wind-loop.mp3'
+
 export const PITCH_AUDIO_BANK = [
-  'night-ambience-crickets-v2.mp3',
-  'rain-steady-loop.mp3',
-  'rain-heavy-loop.mp3',
-  'owl-field.mp3',
+  'night-ambience-crickets-v3.mp3',
+  'rain-steady-v2.mp3',
+  'rain-heavy-v2.mp3',
+  OWL_CALL_FILE,
   'distant-train-bed.mp3',
   'distant-train-horn.mp3',
   'thunder-distant.mp3',

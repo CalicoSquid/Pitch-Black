@@ -1,4 +1,4 @@
-const CACHE_NAME = 'this-quiet-world-v1.68.0-sleep-timer-entry'
+const CACHE_NAME = 'this-quiet-world-v1.69.0-sound-pass'
 const APP_SHELL = [
   '/',
   '/index.html',

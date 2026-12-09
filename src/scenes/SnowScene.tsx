@@ -2,6 +2,7 @@ import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../ren
 import { useEffect, useRef, useState } from 'react'
 import { setContinuousAudioTarget, getPitchAudio, getPitchAudioOutput } from '../audio/pitchAudio'
 import { usePitchAudioReadyNonce } from '../audio/usePitchAudioReadyNonce'
+import { loadPitchAudioAsset, SNOW_WIND_FILE } from '../audio/audioAssets'
 import { fireflySignal } from '../world/fireflySignal'
 import { lightningGroundStrikeSignal } from '../world/lightningSignal'
 import { ensureWorld, pitchWorld, snowSurfaceYAtIndex, stormSignal } from '../world/worldState'
@@ -108,24 +109,40 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
 
     const audioCtx = getPitchAudio()
     if (!audioCtx) return
-    const buffer = getSnowNoiseBuffer(audioCtx)
+    let disposed = false
+    let nodes: { gain: GainNode; filter: BiquadFilterNode; source: AudioBufferSourceNode } | null = null
 
-    const source = audioCtx.createBufferSource()
-    source.buffer = buffer
-    source.loop = true
-    const filter = audioCtx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.value = 480
-    const gain = audioCtx.createGain()
-    gain.gain.value = 0
-    source.connect(filter).connect(gain).connect(getPitchAudioOutput(audioCtx))
-    source.start()
-    // Start genuinely silent. The live snowfall/audio-density loop below is the
-    // sole authority for raising Snow ambience, preventing a brief wind swell
-    // when Sound is enabled while Snow itself is inactive.
-    audioRef.current = { ctx: audioCtx, gain, filter, source }
+    const startBed = (buffer: AudioBuffer, lowpassHz: number) => {
+      if (disposed || audioCtx.state === 'closed') return
+      const source = audioCtx.createBufferSource()
+      source.buffer = buffer
+      source.loop = true
+      const filter = audioCtx.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.value = lowpassHz
+      const gain = audioCtx.createGain()
+      gain.gain.value = 0
+      source.connect(filter).connect(gain).connect(getPitchAudioOutput(audioCtx))
+      source.start(audioCtx.currentTime, Math.random() * buffer.duration)
+      // Start genuinely silent. The live snowfall/audio-density loop below is the
+      // sole authority for raising Snow ambience, preventing a brief wind swell
+      // when Sound is enabled while Snow itself is inactive.
+      nodes = { gain, filter, source }
+      audioRef.current = { ctx: audioCtx, gain, filter, source }
+    }
+
+    // Recorded wind bed (see AUDIO_SOURCES.md), loudness-calibrated so the existing
+    // 0.11 × density mapping matches the procedural bed, which remains the fallback.
+    void loadPitchAudioAsset(audioCtx, SNOW_WIND_FILE).then(
+      (buffer) => startBed(buffer, 2500),
+      () => startBed(getSnowNoiseBuffer(audioCtx), 480),
+    )
 
     return () => {
+      disposed = true
+      audioRef.current = null
+      if (!nodes) return
+      const { gain, filter, source } = nodes
       gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.3)
       window.setTimeout(() => {
         try { source.stop() } catch { /* already stopped */ }
@@ -133,7 +150,6 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
         try { filter.disconnect() } catch { /* harmless */ }
         try { gain.disconnect() } catch { /* harmless */ }
       }, 500)
-      audioRef.current = null
     }
   }, [audioEnabled, audioReadyNonce])
 

@@ -101,8 +101,8 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
     if (!audioCtx) return
     let disposed = false
 
-    const steadyPromise = loadPitchAudioAsset(audioCtx, 'rain-steady-loop.mp3')
-    const heavyPromise = loadPitchAudioAsset(audioCtx, 'rain-heavy-loop.mp3')
+    const steadyPromise = loadPitchAudioAsset(audioCtx, 'rain-steady-v2.mp3')
+    const heavyPromise = loadPitchAudioAsset(audioCtx, 'rain-heavy-v2.mp3')
 
     void Promise.all([steadyPromise, heavyPromise])
       .then(([steadyBuffer, heavyBuffer]) => {

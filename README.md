@@ -12,6 +12,20 @@ On Windows, use `npm.cmd` if PowerShell blocks npm.ps1. To use an installed Edge
 
 The longer browser performance and soak scripts use the same pinned Playwright dependency. Start the app on port 4173, then run `node tests/browser-performance.mjs` or `node tests/browser-soak.mjs`. Reports go into ignored `.perf-tools/`; the tooling itself no longer lives there. Firefox/WebKit checks require installing those engines with Playwright. The lotus visual script uses the development server on port 5173.
 
+## v1.69.0 — sound pass (licence-clean audio)
+
+Every sound the site plays now has a recorded source and licence. See `AUDIO_SOURCES.md`. This was the hard requirement before any YouTube upload.
+
+- **Crickets:** `night-ambience-crickets-v3.mp3`, a 120 s loop from samwd's CC0 Kingston NY recording. The freeway and mic-noise moments are cut out and the rumble is high-passed away. Its previous source page no longer exists.
+- **Steady rain:** `rain-steady-v2.mp3`, a 108 s loop from vincefred's CC0 Berlin window recording, replacing an untraced 19.5 s loop.
+- **Heavy rain:** `rain-heavy-v2.mp3`, a 48.5 s loop from inuetc's CC0 recording, replacing an untraced 34 s loop.
+- **Owl:** `owl-field-v2.mp3`, six complete tawny owl phrases from bruno.auzet's CC0 recording, with insect background gated down. Every slice ends before the owl-ufo abduction cue.
+- **Ember fire:** a real fire bed (`ember-fire-loop.mp3`, 133 s, two CC0 fireplace recordings) replaces the 4 s code-made noise. **Snow wind:** a 100 s ElevenLabs wind bed (`snow-wind-loop.mp3`) replaces the 3 s code-made noise. Both load when needed, are calibrated so the existing heat/density → level mappings sound as loud as before, and fall back to the old procedural sound if the file fails to load.
+- Replaced files get new names instead of being overwritten, because audio is fetched with `cache: 'force-cache'`. The service-worker cache is renamed too. The old untraced files and the stale public `audio/SOURCES.md` are removed. `/rain-sounds/` plays the new rain.
+- Masters, ElevenLabs takes, prompts and processing scripts live in `C:/DevAssets/audio/` (`elevenlabs-2026-12-06-tqw/`).
+
+Validation: lint, 45 Node regression tests, production build and the 5 browser tests (Edge) passed. In Edge, Snow with sound on requested the new wind with no page errors, and both new event files decoded. Not yet checked: playback on the Raspberry Pi.
+
 ## v1.66.9 — adaptive rendering and Raspberry Pi performance
 
 - Snow keeps its detailed flakes, motion, wind and accumulation, but renders from a bounded cache of up to 128 tiny sprites rather than re-stroking every branch every frame.

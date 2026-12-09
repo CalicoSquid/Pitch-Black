@@ -1,6 +1,7 @@
 import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../rendering/canvasBudget'
 import { useEffect, useRef } from 'react'
 import { setContinuousAudioTarget, getPitchAudio, getPitchAudioOutput, getPitchAudioTransientOutput } from '../audio/pitchAudio'
+import { EMBER_FIRE_FILE, loadPitchAudioAsset } from '../audio/audioAssets'
 import { lightningGroundStrikeSignal } from '../world/lightningSignal'
 import {
   ensureWorld,
@@ -117,6 +118,11 @@ export function EmberScene({
     let fireStopTimer = 0
     let lastFireLevelNode: GainNode | null = null
     let lastFireLevel = Number.NaN
+    let fireRecording: { ctx: AudioContext | null; buffer: AudioBuffer | null; failed: boolean } = {
+      ctx: null,
+      buffer: null,
+      failed: false,
+    }
 
     const ensureAudio = () => {
       audioCtx = getPitchAudio()
@@ -258,6 +264,39 @@ export function EmberScene({
       const ac = ensureAudio()
       if (!ac) return
       if (fireSource) return
+
+      // Prefer the recorded fire bed (CC0, see AUDIO_SOURCES.md). This runs every
+      // frame, so a pending load simply means "try again next frame"; only a failed
+      // load falls through to the procedural bed below.
+      if (fireRecording.ctx !== ac) {
+        fireRecording = { ctx: ac, buffer: null, failed: false }
+        const request = fireRecording
+        void loadPitchAudioAsset(ac, EMBER_FIRE_FILE).then(
+          (buffer) => { request.buffer = buffer },
+          () => { request.failed = true },
+        )
+      }
+      if (fireRecording.buffer) {
+        const buffer = fireRecording.buffer
+        const source = ac.createBufferSource()
+        const filter = ac.createBiquadFilter()
+        const gain = ac.createGain()
+        source.buffer = buffer
+        source.loop = true
+        // Calibrated so the existing heat → level mapping below lands at the same
+        // loudness as the procedural bed; the gentle lowpass softens close crackles.
+        filter.type = 'lowpass'
+        filter.frequency.value = 6000
+        gain.gain.value = 0
+        source.connect(filter).connect(gain).connect(getPitchAudioOutput(ac))
+        source.start(ac.currentTime, Math.random() * buffer.duration)
+        fireSource = source
+        fireFilter = filter
+        fireGain = gain
+        source.onended = () => disconnectFire(source, filter, gain)
+        return
+      }
+      if (!fireRecording.failed) return
 
       const seconds = 4
       const buffer = ac.createBuffer(1, Math.floor(ac.sampleRate * seconds), ac.sampleRate)

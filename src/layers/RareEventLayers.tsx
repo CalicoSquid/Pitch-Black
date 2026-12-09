@@ -1,6 +1,6 @@
 import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../rendering/canvasBudget'
 import { useEffect, useRef } from 'react'
-import { loadPitchAudioAsset } from '../audio/audioAssets'
+import { loadPitchAudioAsset, OWL_CALL_FILE } from '../audio/audioAssets'
 import { getPitchAudio, getPitchAudioTransientGeneration, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { standingWaterSurfaceY, surfaceYAt, worldBaseY } from '../world/worldState'
 import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
@@ -1097,20 +1097,21 @@ function playOwlCall(soundOn: boolean, eventId: number, isEventCurrent: () => bo
   if (!ac) return
   const transientGeneration = getPitchAudioTransientGeneration()
 
-  // Real field recording: choose one of several naturally separated call clusters
-  // rather than replaying the exact same hoot every sighting. The visual timing stays
-  // unchanged; only the voice of the owl has moved from synthesis to recorded sound.
+  // Real field recording (CC0 tawny owl, see AUDIO_SOURCES.md): six complete
+  // "hoo … hu-hoooo" phrases laid end to end with silence between them, so each
+  // sighting picks one whole phrase. Every slice stays under ~6 s so the owl-ufo
+  // abduction cue (6.7 s after the hoot) never overlaps it.
   const callSlices = [
-    { offset: 1.0, duration: 6.2 },
-    { offset: 14.0, duration: 4.1 },
-    { offset: 22.9, duration: 4.4 },
-    { offset: 39.0, duration: 4.8 },
-    { offset: 45.1, duration: 3.7 },
-    { offset: 51.0, duration: 5.5 },
+    { offset: 0.5, duration: 5.0 },
+    { offset: 6.3, duration: 4.95 },
+    { offset: 12.05, duration: 5.7 },
+    { offset: 18.55, duration: 5.3 },
+    { offset: 24.65, duration: 5.35 },
+    { offset: 30.8, duration: 5.1 },
   ]
   const slice = callSlices[Math.abs(eventId) % callSlices.length]
 
-  void loadPitchAudioAsset(ac, 'owl-field.mp3')
+  void loadPitchAudioAsset(ac, OWL_CALL_FILE)
     .then((buffer) => {
       if (ac.state !== 'running' || !isEventCurrent()) return
       if (transientGeneration !== getPitchAudioTransientGeneration()) return
@@ -1302,7 +1303,7 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
         if (requested.kind === 'owl' || requested.kind === 'owl-army' || requested.kind === 'owl-ufo') {
           if (soundRef.current) {
             const owlAudio = getPitchAudio()
-            if (owlAudio) void loadPitchAudioAsset(owlAudio, 'owl-field.mp3').catch(() => undefined)
+            if (owlAudio) void loadPitchAudioAsset(owlAudio, OWL_CALL_FILE).catch(() => undefined)
           }
           owlTimer = window.setTimeout(() => {
             publishAmbientOwlHoot()
