@@ -11,7 +11,7 @@ async function loadWorldPlan() {
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}#world-plan`)
 }
 
-const { createWorldPlan, rareFitsPhase, lifeFitsPhase, skyFitsPhase, isHeroKind } = await loadWorldPlan()
+const { createWorldPlan, rareFitsPhase, lifeFitsPhase, skyFitsPhase, isHeroKind, isNotable, isVeryRare } = await loadWorldPlan()
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -44,13 +44,14 @@ test('weather covers every moment with no gaps, following the phase chain', () =
   const plan = createWorldPlan({ seed: 99, epoch: EPOCH })
   let segment = plan.weatherAt(EPOCH)
   assert.equal(segment.phase, 'calm')
-  assert.ok(segment.endsAt - segment.startsAt <= 3 * MINUTE, 'a new world shows weather quickly')
+  assert.ok(segment.endsAt - segment.startsAt <= 10 * MINUTE, 'a new world shows weather quickly')
   const phases = new Set()
   while (segment.endsAt < EPOCH + 3 * DAY) {
     const next = plan.weatherAt(segment.endsAt)
     assert.equal(next.startsAt, segment.endsAt)
     assert.equal(next.phase, segment.nextPhase)
-    assert.equal(next.index, segment.index + 1)
+    assert.ok(next.index > segment.index)
+    assert.equal(next.previousPhase, segment.phase)
     phases.add(next.phase)
     segment = next
   }
@@ -75,7 +76,7 @@ test('every event happens in weather that suits it, and nothing overlaps that sh
       if (event.type === 'rare') {
         assert.ok(rareFitsPhase(event.rare, phase), `${event.rare} in ${phase}`)
         if (!isHeroKind(event.rare)) {
-          assert.ok(event.at >= lastRareMicroEnd, 'rare sightings come one at a time')
+          assert.ok(event.at >= lastRareMicroEnd, `rare sightings come one at a time (${event.rare})`)
           assert.ok(!heroAt(event.at), 'no rare sighting starts during a hero event')
           lastRareMicroEnd = event.endsAt
         }
@@ -91,58 +92,90 @@ test('every event happens in weather that suits it, and nothing overlaps that sh
   }
 })
 
-test('event rates stay close to the original world', () => {
-  const counts = {}
-  const days = 20
-  for (const seed of [11, 12, 13]) {
-    const events = createWorldPlan({ seed, epoch: EPOCH }).eventsBetween(EPOCH, EPOCH + days * DAY)
-    for (const event of events) {
-      const key = event.type === 'rare' ? event.rare : event.type === 'life' ? event.life.kind : event.type
-      counts[key] = (counts[key] ?? 0) + 1
-    }
-  }
-  const perDay = (key) => (counts[key] ?? 0) / (3 * days)
-  const owls = perDay('owl') + perDay('owl-army') + perDay('owl-ufo')
-  // Owls try every 45-90 min but only in clear weather: several a night, not dozens.
-  assert.ok(owls > 4 && owls < 24, `owls per day ${owls}`)
-  assert.ok(perDay('aurora') > 1.5 && perDay('aurora') < 4.5, `auroras per day ${perDay('aurora')}`)
-  assert.ok(perDay('great-meteor') > 3 && perDay('great-meteor') < 8, `great meteors per day ${perDay('great-meteor')}`)
-  assert.ok(perDay('train') > 4 && perDay('train') < 12, `trains per day ${perDay('train')}`)
-  assert.ok(perDay('airplane') > 3, `airplanes per day ${perDay('airplane')}`)
-  assert.ok(perDay('lantern') > 2, `lanterns per day ${perDay('lantern')}`)
-  assert.ok(perDay('ground-fog') > 0.5, `fogs per day ${perDay('ground-fog')}`)
-  assert.ok(perDay('sky') > 300, `small sky moments per day ${perDay('sky')}`)
-})
-
-test('a hero arriving cuts short a rare sighting and clears crossings', () => {
-  let cutRare = false
-  let clearedLife = false
-  for (let seed = 1; seed < 40 && !(cutRare && clearedLife); seed += 1) {
-    const plan = createWorldPlan({ seed, epoch: EPOCH })
-    for (const event of plan.eventsBetween(EPOCH, EPOCH + 10 * DAY)) {
-      if (event.type === 'life' && event.life.cancelledAt !== undefined) {
-        clearedLife = true
-        assert.equal(event.endsAt, event.life.cancelledAt + 1_600)
-      }
-      if (event.type === 'rare' && !isHeroKind(event.rare)) {
-        const natural = { aurora: 94_000, 'great-meteor': 15_500, supernova: 9_000, 'distant-storm': 72_000, 'ground-fog': 86_000, 'impossible-star': 32_000, owl: 9_600, 'owl-army': 7_650, 'owl-ufo': 15_600 }[event.rare]
-        if (event.endsAt - event.at < natural) cutRare = true
-      }
-    }
-  }
-  assert.ok(cutRare, 'some rare sighting was cut short by a hero')
-  assert.ok(clearedLife, 'some crossing was cleared by an aurora or great meteor')
-})
-
 test('worldAt reports the weather and everything under way', () => {
   const plan = createWorldPlan({ seed: 5, epoch: EPOCH })
-  const train = plan.eventsBetween(EPOCH, EPOCH + 2 * DAY).find((e) => e.type === 'life' && e.life.kind === 'train')
+  const train = plan.eventsBetween(EPOCH, EPOCH + 5 * DAY).find((e) => e.type === 'life' && e.life.kind === 'train')
   assert.ok(train)
   const midway = train.at + (train.endsAt - train.at) / 2
   const world = plan.worldAt(midway)
   assert.equal(world.weather.phase, plan.weatherAt(midway).phase)
   assert.ok(world.active.some((e) => e.id === train.id), 'the train is mid-crossing')
   assert.ok(!plan.worldAt(train.endsAt + 1).active.some((e) => e.id === train.id))
+})
+
+test('tides cover every moment, in their order, about 80-100 minutes a cycle', () => {
+  const plan = createWorldPlan({ seed: 21, epoch: EPOCH })
+  let tide = plan.tideAt(EPOCH)
+  assert.equal(tide.tide, 'lively')
+  const cycleStarts = []
+  const next = { lively: ['weather', 'deep'], weather: ['deep'], deep: ['still'], still: ['lively'] }
+  while (tide.endsAt < EPOCH + 5 * DAY) {
+    const following = plan.tideAt(tide.endsAt)
+    assert.equal(following.startsAt, tide.endsAt)
+    assert.ok(next[tide.tide].includes(following.tide), `${tide.tide} then ${following.tide}`)
+    if (following.tide === 'lively') cycleStarts.push(following.startsAt)
+    // Weather only falls in the weather tide.
+    for (let t = tide.startsAt; t < tide.endsAt; t += MINUTE) {
+      const phase = plan.weatherAt(t).phase
+      if (tide.tide !== 'weather') assert.equal(phase, 'calm', `${phase} during ${tide.tide}`)
+    }
+    tide = following
+  }
+  const lengths = cycleStarts.slice(1).map((start, i) => start - cycleStarts[i])
+  const mean = lengths.reduce((a, b) => a + b, 0) / lengths.length
+  assert.ok(mean > 70 * MINUTE && mean < 105 * MINUTE, `mean cycle ${(mean / MINUTE).toFixed(0)} min`)
+  assert.ok(Math.min(...lengths) >= 50 * MINUTE)
+})
+
+test('a night holds about 2-4 notable moments; very rare ones only come in the deep tide', () => {
+  const nights = []
+  let veryRare = 0
+  for (let seed = 100; seed < 400; seed += 1) {
+    const plan = createWorldPlan({ seed, epoch: EPOCH })
+    // Skip the opening hours of a new world and look at an ordinary night.
+    const from = EPOCH + DAY
+    const events = plan.eventsBetween(from, from + 8 * HOUR)
+    nights.push(events.filter(isNotable).length)
+    for (const event of events.filter(isVeryRare)) {
+      veryRare += 1
+      if (event.rare !== 'owl-ufo') assert.equal(plan.tideAt(event.at).tide, 'deep', `${event.rare} outside the deep tide`)
+    }
+  }
+  const mean = nights.reduce((a, b) => a + b, 0) / nights.length
+  assert.ok(mean >= 2 && mean <= 4.5, `mean notable per night ${mean.toFixed(2)}`)
+  assert.ok(nights.filter((n) => n <= 1).length > 0, 'some nights are nearly still')
+  assert.ok(Math.max(...nights) <= 12, `busiest night ${Math.max(...nights)}`)
+  const perNight = veryRare / nights.length
+  assert.ok(perNight > 0.05 && perNight < 0.6, `very rare per night ${perNight.toFixed(2)}`)
+})
+
+test('the deep tide is quiet; the lively tide is where small moments gather', () => {
+  const plan = createWorldPlan({ seed: 77, epoch: EPOCH })
+  const time = { lively: 0, deep: 0 }
+  const count = { lively: 0, deep: 0 }
+  for (let t = EPOCH; t < EPOCH + 5 * DAY; t += MINUTE) {
+    const tide = plan.tideAt(t).tide
+    if (tide in time) time[tide] += MINUTE
+  }
+  for (const event of plan.eventsBetween(EPOCH, EPOCH + 5 * DAY)) {
+    if (event.type !== 'sky' && event.type !== 'halo' && event.type !== 'fireflies') continue
+    const tide = plan.tideAt(event.at).tide
+    if (tide in count) count[tide] += 1
+    if (event.type === 'fireflies') assert.equal(tide === 'lively' || tide === 'weather', true, `fireflies in ${tide}`)
+  }
+  const livelyRate = count.lively / time.lively
+  const deepRate = count.deep / time.deep
+  assert.ok(livelyRate > deepRate * 2.5, `lively ${(livelyRate * HOUR).toFixed(0)}/h vs deep ${(deepRate * HOUR).toFixed(0)}/h`)
+})
+
+test('a new world opens with weather soon and an owl or a lantern in its first minutes', () => {
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const plan = createWorldPlan({ seed, epoch: EPOCH })
+    const opening = plan.eventsBetween(EPOCH, EPOCH + 12 * MINUTE).filter(isNotable)
+    assert.ok(opening.some((e) => (e.type === 'rare' && e.rare === 'owl') || (e.type === 'life' && e.life.kind === 'lantern')), `seed ${seed}`)
+    const weather = plan.weatherAt(plan.tideAt(EPOCH).endsAt + 2 * MINUTE).phase
+    assert.notEqual(weather, 'calm', `seed ${seed} has weather after its opening`)
+  }
 })
 
 test('a world opened a year after it began is still quick to answer', () => {
@@ -153,7 +186,7 @@ test('a world opened a year after it began is still quick to answer', () => {
   const tonight = plan.eventsBetween(yearLater, yearLater + 8 * HOUR)
   const elapsed = performance.now() - started
   assert.ok(world.weather.startsAt <= yearLater && yearLater < world.weather.endsAt)
-  assert.ok(tonight.length > 100)
+  assert.ok(tonight.length > 50)
   assert.ok(elapsed < 1_500, `took ${elapsed.toFixed(0)} ms`)
   // And it agrees with a world that was asked about every day along the way.
   const steady = createWorldPlan({ seed: 31, epoch: EPOCH })

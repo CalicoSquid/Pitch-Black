@@ -42,6 +42,8 @@ const SECOND = 1_000
 const LATE_TOLERANCE = 4 * SECOND
 /** Wake at least this often, so a throttled tab catches up promptly. */
 const MAX_WAIT = 30 * SECOND
+/** A sighting or crossing still listed this long after its planned end is cleared. */
+const STALE_GRACE = 60 * SECOND
 const EMPTY_ALIVE_LAYERS: LayerState = { moon: false, storm: false, fireflies: false }
 
 function isAliveRareMicroKind(kind: RareEventKind) {
@@ -206,9 +208,13 @@ export function useAliveWorld({
     let microEndTimer = 0
     let ambientExitTimer = 0
     let disposed = false
-    let shownSegment = -1
+    let shownWeather = ''
     let cursor = worldClock.wallNow()
     const presented = new Set<number>()
+    // Planned end of everything on screen. Layers report when they finish, but a
+    // layer that never got to draw (tab asleep, a long jump in world time) must
+    // not hold the sky forever: the plan knows when each one should be over.
+    const plannedEnd = new Map<number, number>()
 
     const currentEventPhase = () => autonomousRef.current
       ? phaseRef.current
@@ -309,7 +315,7 @@ export function useAliveWorld({
         if (event.life.kind === 'lantern' && sceneRef.current === 'ember') return
         const { cancelledAt: _plannedExit, ...life } = event.life
         void _plannedExit // A hero arriving clears it live, through emitRareEvent.
-        emitAmbientLifeEvent({ ...life, id: event.id })
+        if (emitAmbientLifeEvent({ ...life, id: event.id })) plannedEnd.set(event.id, event.endsAt)
         return
       }
 
@@ -318,7 +324,7 @@ export function useAliveWorld({
       if (event.type === 'rare') {
         if (!rareFitsPhase(event.rare, shownPhase)) return
         if (event.rare === 'ground-fog' && (!autonomousRef.current || pitchWorld.wetness < 0.10)) return
-        emitRareEvent(event.rare, event.id)
+        if (emitRareEvent(event.rare, event.id)) plannedEnd.set(event.id, event.endsAt)
         return
       }
 
@@ -351,14 +357,32 @@ export function useAliveWorld({
       }, Math.max(0, event.endsAt - now))
     }
 
+    const clearStale = (now: number) => {
+      const stale = (id: number) => (plannedEnd.get(id) ?? Number.POSITIVE_INFINITY) + STALE_GRACE < now
+      if (rareEventsRef.current.some((event) => stale(event.id))) {
+        const next = rareEventsRef.current.filter((event) => !stale(event.id))
+        rareEventsRef.current = next
+        setRareEvents(next)
+      }
+      if (ambientLifeEventsRef.current.some((event) => stale(event.id))) {
+        const next = ambientLifeEventsRef.current.filter((event) => !stale(event.id))
+        ambientLifeEventsRef.current = next
+        setAmbientLifeEvents(next)
+      }
+      for (const [id, end] of plannedEnd) if (end + STALE_GRACE < now) plannedEnd.delete(id)
+    }
+
     function tick() {
       if (disposed) return
       worldClock.clearTimeout(tickTimer)
       const now = worldClock.wallNow()
+      clearStale(now)
 
       const segment = plan.weatherAt(now)
-      if (segment.index !== shownSegment) {
-        shownSegment = segment.index
+      // Calm runs on across tides; only a real change of weather is applied.
+      const weatherKey = `${segment.phase}:${segment.weatherSpeed}`
+      if (weatherKey !== shownWeather) {
+        shownWeather = weatherKey
         applyWeather(segment)
       }
 

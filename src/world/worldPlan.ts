@@ -1,22 +1,33 @@
 // The world as a pure function of a seed and time.
 //
 // createWorldPlan({ seed, epoch }) works out everything a person would notice
-// (the weather, every hero sighting, owl, train, lantern, shooting star) from
-// the seed alone. Ask it about any moment, in any order, and it always gives
-// the same answer: that is what lets a world keep going while the tab is closed,
-// lets a recording be rendered twice identically, and lets the morning card and
-// YouTube chapters read the night's events straight from the plan.
+// (the tides, the weather, every owl, train, lantern, aurora and shooting star)
+// from the seed alone. Ask it about any moment, in any order, and it always
+// gives the same answer: that is what lets a world keep going while the tab is
+// closed, lets a recording be rendered twice identically, and lets the morning
+// card and YouTube chapters read the night's events straight from the plan.
 //
 // No DOM, no audio, no clock reads, no Math.random. Times are wall-clock ms.
 // Purely decorative randomness (raindrop jitter, snowflake positions) stays in
 // the scenes; only what you would notice comes from here.
 //
-// Each system draws from its own seeded stream, so adding a new creature later
-// never moves when the train comes.
+// THE SHAPE OF THE NIGHT
+// The world moves in cycles of roughly 80-100 minutes, loosely like sleep:
+//   Lively  -> fireflies, crickets, the moon's halo; owls and lanterns
+//   Weather -> (about half the cycles) rain or snow rolls in, then clears
+//   Deep    -> very dark and sparse; the only home of the very rare sightings
+//   Still   -> mist and the last stars; almost nothing moving
+// Each cycle decides its notable moments up front: usually none, sometimes one,
+// now and then two. That keeps a night to roughly 2-4 notable moments, so they
+// stay worth waking up to hear about. A night with nothing is fine.
+//
+// Each decision draws from its own seeded stream, so adding a new creature
+// later never moves when the train comes.
 
 import type { RareEventKind } from '../layers/RareEventLayers'
 
 export type AlivePhase = 'calm' | 'rain-front' | 'rain' | 'storm' | 'clearing' | 'cold-front' | 'snow'
+export type Tide = 'lively' | 'weather' | 'deep' | 'still'
 
 export type AmbientLifeEventKind = 'airplane' | 'train' | 'lantern'
 
@@ -49,6 +60,8 @@ export type AliveSkyEvent = {
 
 export type WorldSeed = { seed: number; epoch: number }
 
+export type TideSegment = { cycle: number; tide: Tide; startsAt: number; endsAt: number }
+
 export type WeatherSegment = {
   index: number
   phase: AlivePhase
@@ -70,7 +83,6 @@ export type PlannedEvent =
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
 const HOUR = 60 * MINUTE
-const MICRO_BLOCK = HOUR
 /** How far behind the latest question the plan keeps its history (for the morning card). */
 const RETAIN = 4 * 24 * HOUR
 
@@ -87,16 +99,20 @@ export const RARE_DURATION: Record<RareEventKind, number> = {
   'owl-ufo': 15_600,
 }
 
-const HERO_KINDS = ['aurora', 'great-meteor', 'supernova'] as const
-type HeroKind = typeof HERO_KINDS[number]
-const HERO_GAP: Record<HeroKind, [number, number]> = {
-  aurora: [6 * HOUR, 10 * HOUR],
-  'great-meteor': [3 * HOUR, 6 * HOUR],
-  supernova: [6 * HOUR, 12 * HOUR],
-}
-
 export function isHeroKind(kind: RareEventKind) {
   return kind === 'aurora' || kind === 'great-meteor' || kind === 'supernova'
+}
+
+/** The moments worth telling someone about in the morning. */
+export function isNotable(event: PlannedEvent) {
+  if (event.type === 'rare') return event.rare !== 'ground-fog'
+  if (event.type === 'life') return event.life.kind !== 'airplane'
+  return false
+}
+
+/** The once-in-many-nights sightings. */
+export function isVeryRare(event: PlannedEvent) {
+  return event.type === 'rare' && (event.rare === 'aurora' || event.rare === 'supernova' || event.rare === 'owl-ufo')
 }
 
 // --- Where each kind of event can happen -----------------------------------
@@ -134,24 +150,17 @@ export function skyFitsPhase(kind: AliveSkyEvent['kind'], phase: AlivePhase) {
 // --- Seeded randomness ------------------------------------------------------
 
 const Stream = {
-  Weather: 1,
-  Aurora: 2,
-  GreatMeteor: 3,
-  Supernova: 4,
-  Owl: 5,
-  DistantStorm: 6,
-  ImpossibleStar: 7,
-  Fog: 8,
-  Airplane: 9,
-  Train: 10,
-  Lantern: 11,
-  Micro: 12,
-  PhaseVeil: 13,
+  Cycle: 1,
+  Weather: 2,
+  VeryRare: 3,
+  Notable: 4,
+  Fog: 5,
+  Airplane: 6,
+  Micro: 7,
+  PhaseVeil: 8,
+  Opening: 9,
 } as const
 type Stream = typeof Stream[keyof typeof Stream]
-/** Index offset for an event's own details, so they never reuse the draw that timed it. */
-const DETAILS = 0x40000000
-const HERO_STREAM: Record<HeroKind, Stream> = { aurora: Stream.Aurora, 'great-meteor': Stream.GreatMeteor, supernova: Stream.Supernova }
 
 function mix32(value: number) {
   let x = value | 0
@@ -174,196 +183,128 @@ export function rngFor(seed: number, stream: number, index: number): Rng {
   return { next, between: (min, max) => min + next() * (max - min), chance: (p) => next() < p }
 }
 
-/** Unique, stable ids: the stream in the low bits, the draw above it. */
-const eventId = (stream: Stream, index: number) => index * 16 + stream
+function pickWeighted<T>(rng: Rng, options: readonly (readonly [T, number])[]): T {
+  const total = options.reduce((sum, [, weight]) => sum + weight, 0)
+  let roll = rng.next() * total
+  for (const [value, weight] of options) {
+    roll -= weight
+    if (roll < 0) return value
+  }
+  return options[options.length - 1][0]
+}
+
+/** Unique, stable ids: the stream in the low bits, the cycle and slot above. */
+const eventId = (stream: Stream, cycle: number, slot: number) => (cycle * 1024 + slot) * 16 + stream
+
+// --- Tuning -------------------------------------------------------------------
+
+const TIDE_LENGTH: Record<Tide, [number, number]> = {
+  lively: [15 * MINUTE, 25 * MINUTE],
+  weather: [20 * MINUTE, 35 * MINUTE],
+  deep: [25 * MINUTE, 40 * MINUTE],
+  still: [10 * MINUTE, 20 * MINUTE],
+}
+const WEATHER_CHANCE = 0.55
+/** How many notable moments a cycle holds: usually none, sometimes one, now and then two. */
+const NOTABLE_COUNT: readonly (readonly [number, number])[] = [[0, 0.55], [1, 0.37], [2, 0.08]]
+const VERY_RARE_CHANCE = 0.035
+const AIRPLANE_CHANCE = 0.35
+const FOG_CHANCE = 0.6
+
+type NotableKind = 'owl' | 'train' | 'lantern' | 'great-meteor' | 'distant-storm' | 'impossible-star'
+const NOTABLE_KINDS: readonly (readonly [NotableKind, number])[] = [
+  ['owl', 26], ['train', 18], ['lantern', 16], ['distant-storm', 15], ['impossible-star', 15], ['great-meteor', 10],
+]
+const NOTABLE_TIDES: Record<NotableKind, readonly Tide[]> = {
+  owl: ['lively', 'still'],
+  lantern: ['lively', 'still'],
+  train: ['lively', 'deep', 'still'],
+  'distant-storm': ['lively', 'still'],
+  'impossible-star': ['deep', 'still'],
+  'great-meteor': ['lively', 'deep', 'still'],
+}
+
+/** Small moments: how often, and which, in each calm tide. */
+const MICRO_GAP: Record<Tide, [number, number]> = {
+  lively: [38 * SECOND, 92 * SECOND],
+  weather: [38 * SECOND, 92 * SECOND],
+  deep: [150 * SECOND, 330 * SECOND],
+  still: [80 * SECOND, 180 * SECOND],
+}
+type MicroKind = 'halo' | 'fireflies' | 'meteor-shower' | 'shooting-star' | 'moon-veil' | 'meteor-impact'
+const MICRO_KINDS: Record<'lively' | 'deep' | 'still', readonly (readonly [MicroKind, number])[]> = {
+  lively: [['halo', 20], ['fireflies', 17], ['meteor-shower', 18], ['shooting-star', 23], ['moon-veil', 20], ['meteor-impact', 2]],
+  deep: [['shooting-star', 45], ['moon-veil', 35], ['halo', 20]],
+  still: [['halo', 30], ['moon-veil', 25], ['shooting-star', 30], ['meteor-shower', 15]],
+}
 
 // --- The plan -----------------------------------------------------------------
 
-type Cursor = { index: number; at: number }
-type RareCandidate = { stream: Stream; index: number; at: number; rare: RareEventKind }
-
-/** Is any event in a time-ordered list under way at t? Looks back at most maxSpan. */
-function activeIn(list: PlannedEvent[], t: number, maxSpan: number) {
-  let low = 0
-  let high = list.length
-  while (low < high) {
-    const mid = (low + high) >> 1
-    if (list[mid].at <= t) low = mid + 1
-    else high = mid
-  }
-  for (let i = low - 1; i >= 0 && list[i].at > t - maxSpan; i -= 1) if (t < list[i].endsAt) return true
-  return false
+type Cycle = {
+  index: number
+  startsAt: number
+  endsAt: number
+  tides: TideSegment[]
+  weather: WeatherSegment[]
+  events: PlannedEvent[]
 }
-
-/** The first event in a time-ordered list starting strictly inside (from, to). */
-function firstStartIn(list: PlannedEvent[], from: number, to: number, accept: (event: PlannedEvent) => boolean = () => true) {
-  let low = 0
-  let high = list.length
-  while (low < high) {
-    const mid = (low + high) >> 1
-    if (list[mid].at <= from) low = mid + 1
-    else high = mid
-  }
-  for (let i = low; i < list.length && list[i].at < to; i += 1) if (accept(list[i])) return list[i]
-  return null
-}
-
-const LONGEST_RARE = Math.max(...Object.values(RARE_DURATION))
 
 export function createWorldPlan({ seed, epoch }: WorldSeed) {
-  // Weather: a chain of phases from the world's first moment.
-  const segments: WeatherSegment[] = []
+  // --- Cycles: tides and weather ---------------------------------------------
 
-  function makeSegment(index: number, phase: AlivePhase, startsAt: number, previousPhase: AlivePhase | null): WeatherSegment {
+  function makeTides(index: number, startsAt: number): TideSegment[] {
+    const rng = rngFor(seed, Stream.Cycle, index)
+    const opening = index === 0
+    // A brand-new world opens with a short lively spell, then weather, so a
+    // first visit shows that something is going on.
+    const order: Tide[] = opening || rng.chance(WEATHER_CHANCE) ? ['lively', 'weather', 'deep', 'still'] : ['lively', 'deep', 'still']
+    const tides: TideSegment[] = []
+    let at = startsAt
+    for (const tide of order) {
+      const [min, max] = opening && tide === 'lively' ? [6 * MINUTE, 10 * MINUTE] : TIDE_LENGTH[tide]
+      const endsAt = at + rng.between(min, max)
+      tides.push({ cycle: index, tide, startsAt: at, endsAt })
+      at = endsAt
+    }
+    return tides
+  }
+
+  function makeWeather(index: number, tides: TideSegment[]): Omit<WeatherSegment, 'nextPhase' | 'previousPhase'>[] {
+    const out: Omit<WeatherSegment, 'nextPhase' | 'previousPhase'>[] = []
+    let slot = 0
+    const push = (phase: AlivePhase, startsAt: number, endsAt: number, weatherSpeed = 1) => {
+      if (endsAt > startsAt) out.push({ index: index * 16 + slot++, phase, startsAt, endsAt, weatherSpeed })
+    }
     const rng = rngFor(seed, Stream.Weather, index)
-    const base = { index, phase, previousPhase, startsAt }
-    if (phase === 'calm') {
-      // A brand-new world shows it's alive fairly quickly; later calms are slower.
-      const opening = index === 0
-      const roll = rng.next()
-      const nextPhase: AlivePhase = opening
-        ? (roll < 0.56 ? 'rain-front' : 'cold-front')
-        : roll < 0.42 ? 'rain-front' : roll < 0.72 ? 'cold-front' : 'calm'
-      return { ...base, nextPhase, endsAt: startsAt + rng.between(opening ? 1.8 : 7, opening ? 3.0 : 18) * MINUTE, weatherSpeed: 1 }
-    }
-    if (phase === 'rain-front') return { ...base, nextPhase: 'rain', endsAt: startsAt + rng.between(0.55, 1.15) * MINUTE, weatherSpeed: 1 }
-    if (phase === 'rain') {
-      const nextPhase: AlivePhase = rng.chance(0.34) ? 'storm' : 'clearing'
-      return { ...base, nextPhase, endsAt: startsAt + rng.between(8, 18) * MINUTE, weatherSpeed: rng.between(0.78, 1.02) }
-    }
-    if (phase === 'storm') return { ...base, nextPhase: 'clearing', endsAt: startsAt + rng.between(6, 13) * MINUTE, weatherSpeed: rng.between(0.98, 1.12) }
-    if (phase === 'clearing') return { ...base, nextPhase: 'calm', endsAt: startsAt + rng.between(3, 7) * MINUTE, weatherSpeed: 1 }
-    if (phase === 'cold-front') return { ...base, nextPhase: 'snow', endsAt: startsAt + rng.between(0.65, 1.25) * MINUTE, weatherSpeed: 1 }
-    return { ...base, nextPhase: 'clearing', endsAt: startsAt + rng.between(9, 21) * MINUTE, weatherSpeed: rng.between(0.82, 1.02) }
-  }
-
-  let lastSegment = makeSegment(0, 'calm', epoch, null)
-  segments.push(lastSegment)
-
-  function ensureWeather(until: number) {
-    while (lastSegment.endsAt <= until) {
-      lastSegment = makeSegment(lastSegment.index + 1, lastSegment.nextPhase, lastSegment.endsAt, lastSegment.phase)
-      segments.push(lastSegment)
-    }
-  }
-
-  function weatherAt(time: number): WeatherSegment {
-    const t = Math.max(epoch, time)
-    ensureWeather(t)
-    let low = 0
-    let high = segments.length - 1
-    if (t < segments[0].startsAt) return segments[0] // older than retained history
-    while (low < high) {
-      const mid = (low + high + 1) >> 1
-      if (segments[mid].startsAt <= t) low = mid
-      else high = mid - 1
-    }
-    return segments[low]
-  }
-
-  // Heroes: aurora, great meteor and supernova keep their own sparse cadence.
-  const heroes: PlannedEvent[] = []
-  const heroCursor = Object.fromEntries(HERO_KINDS.map((kind) => {
-    const [min, max] = HERO_GAP[kind]
-    return [kind, { index: 0, at: epoch + rngFor(seed, HERO_STREAM[kind], 0).between(min, max) }]
-  })) as Record<HeroKind, Cursor>
-  let heroHorizon = epoch
-
-  function ensureHeroes(until: number) {
-    if (until <= heroHorizon) return
-    for (const kind of HERO_KINDS) {
-      const cursor = heroCursor[kind]
-      while (cursor.at < until) {
-        heroes.push({ id: eventId(HERO_STREAM[kind], cursor.index), type: 'rare', rare: kind, at: cursor.at, endsAt: cursor.at + RARE_DURATION[kind] })
-        cursor.index += 1
-        const [min, max] = HERO_GAP[kind]
-        cursor.at += rngFor(seed, HERO_STREAM[kind], cursor.index).between(min, max)
-      }
-    }
-    heroes.sort((a, b) => a.at - b.at || a.id - b.id)
-    heroHorizon = until
-  }
-
-  const heroActiveAt = (t: number) => activeIn(heroes, t, LONGEST_RARE)
-  const firstHeroStartIn = (from: number, to: number) => firstStartIn(heroes, from, to)?.at ?? Number.POSITIVE_INFINITY
-
-  // Rare sightings: owls, the distant storm, the impossible star and fog after
-  // rain. One at a time, never during a hero, and a hero cuts one short.
-  const rares: PlannedEvent[] = []
-  const owl: Cursor = { index: 0, at: epoch + rngFor(seed, Stream.Owl, 0).between(45, 90) * MINUTE }
-  const distantStorm: Cursor = { index: 0, at: epoch + rngFor(seed, Stream.DistantStorm, 0).between(20, 45) * MINUTE }
-  const impossibleStar: Cursor = { index: 0, at: epoch + rngFor(seed, Stream.ImpossibleStar, 0).between(15, 35) * MINUTE }
-  let fogSegment = 0 // next weather segment to consider for fog
-  let pendingFog: RareCandidate | null = null
-  let rareHorizon = epoch
-  let lastRareEnd = Number.NEGATIVE_INFINITY
-
-  function nextFogCandidate(until: number): RareCandidate | null {
-    if (pendingFog) return pendingFog
-    while (true) {
-      ensureWeather(until)
-      const segment = segments[fogSegment - segments[0].index]
-      if (!segment || segment.startsAt >= until) return null
-      fogSegment += 1
-      if (segment.phase !== 'clearing' || (segment.previousPhase !== 'rain' && segment.previousPhase !== 'storm')) continue
-      const rng = rngFor(seed, Stream.Fog, segment.index)
-      if (!rng.chance(0.64)) continue
-      pendingFog = { stream: Stream.Fog, index: segment.index, at: segment.startsAt + rng.between(10, 38) * SECOND, rare: 'ground-fog' }
-      return pendingFog
-    }
-  }
-
-  function ensureRares(until: number) {
-    if (until <= rareHorizon) return
-    ensureHeroes(until + 5 * MINUTE)
-    while (true) {
-      const owlRoll = rngFor(seed, Stream.Owl, owl.index + DETAILS).next()
-      const candidates: RareCandidate[] = [
-        { stream: Stream.Owl, index: owl.index, at: owl.at, rare: owlRoll < 0.10 ? 'owl-ufo' : owlRoll < 0.20 ? 'owl-army' : 'owl' },
-        { stream: Stream.DistantStorm, index: distantStorm.index, at: distantStorm.at, rare: 'distant-storm' },
-        { stream: Stream.ImpossibleStar, index: impossibleStar.index, at: impossibleStar.at, rare: 'impossible-star' },
-      ]
-      const fog = nextFogCandidate(until)
-      if (fog) candidates.push(fog)
-      candidates.sort((a, b) => a.at - b.at || a.stream - b.stream)
-      const candidate = candidates[0]
-      if (candidate.at >= until) break
-
-      const fits = rareFitsPhase(candidate.rare, weatherAt(candidate.at).phase)
-      const free = candidate.at >= lastRareEnd && !heroActiveAt(candidate.at)
-      const happens = fits && free
-      if (happens) {
-        const naturalEnd = candidate.at + RARE_DURATION[candidate.rare]
-        const endsAt = Math.min(naturalEnd, firstHeroStartIn(candidate.at, naturalEnd))
-        rares.push({ id: eventId(candidate.stream, candidate.index), type: 'rare', rare: candidate.rare, at: candidate.at, endsAt })
-        lastRareEnd = endsAt
-      }
-
-      // Advance the stream that just had its chance. A missed window retries
-      // soon; a sighting waits for its normal sparse cadence.
-      if (candidate.stream === Stream.Fog) {
-        pendingFog = null
+    let calmFrom = tides[0].startsAt
+    for (const tide of tides) {
+      if (tide.tide !== 'weather') continue
+      push('calm', calmFrom, tide.startsAt)
+      const snowy = rng.chance(0.42)
+      const front = tide.startsAt + (snowy ? rng.between(0.65, 1.25) : rng.between(0.55, 1.15)) * MINUTE
+      const clearingFrom = tide.endsAt - rng.between(3, 7) * MINUTE
+      push(snowy ? 'cold-front' : 'rain-front', tide.startsAt, front)
+      if (snowy) {
+        push('snow', front, clearingFrom, rng.between(0.82, 1.02))
       } else {
-        const cursor = candidate.stream === Stream.Owl ? owl : candidate.stream === Stream.DistantStorm ? distantStorm : impossibleStar
-        cursor.index += 1
-        const rng = rngFor(seed, candidate.stream, cursor.index)
-        const [retryMin, retryMax, gapMin, gapMax] = candidate.stream === Stream.Owl ? [5, 11, 45, 90]
-          : candidate.stream === Stream.DistantStorm ? [3, 7, 20, 45] : [3, 7, 15, 35]
-        cursor.at += (happens ? rng.between(gapMin, gapMax) : rng.between(retryMin, retryMax)) * MINUTE
+        const rainSpeed = rng.between(0.78, 1.02)
+        const storm = rng.chance(0.34)
+        const stormLength = rng.between(6, 13) * MINUTE
+        const stormSpeed = rng.between(0.98, 1.12)
+        // A storm needs some rain before it, so a short weather tide stays rain.
+        if (storm && clearingFrom - front > stormLength + 4 * MINUTE) {
+          push('rain', front, clearingFrom - stormLength, rainSpeed)
+          push('storm', clearingFrom - stormLength, clearingFrom, stormSpeed)
+        } else {
+          push('rain', front, clearingFrom, rainSpeed)
+        }
       }
+      push('clearing', clearingFrom, tide.endsAt)
+      calmFrom = tide.endsAt
     }
-    rareHorizon = until
+    push('calm', calmFrom, tides[tides.length - 1].endsAt)
+    return out
   }
-
-  const anyRareActiveAt = (t: number) => heroActiveAt(t) || activeIn(rares, t, LONGEST_RARE)
-
-  // Ambient life: airplanes, the night train and lanterns, one crossing at a time.
-  const lives: PlannedEvent[] = []
-  const airplane: Cursor = { index: 0, at: epoch + rngFor(seed, Stream.Airplane, 0).between(45, 100) * MINUTE }
-  const train: Cursor = { index: 0, at: epoch + rngFor(seed, Stream.Train, 0).between(2, 4) * HOUR }
-  const lantern: Cursor = { index: 0, at: epoch + rngFor(seed, Stream.Lantern, 0).between(70, 140) * MINUTE }
-  let lifeHorizon = epoch
-  let lastLifeEnd = Number.NEGATIVE_INFINITY
 
   function makeLife(kind: AmbientLifeEventKind, at: number, rng: Rng): Omit<AmbientLifeEvent, 'id'> {
     const direction = rng.chance(0.5) ? 1 : -1
@@ -392,65 +333,168 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     }
   }
 
-  function ensureLife(until: number) {
-    if (until <= lifeHorizon) return
-    ensureRares(until)
-    ensureHeroes(until + 5 * MINUTE)
-    while (true) {
-      const streams: [Stream, Cursor, AmbientLifeEventKind][] = [
-        [Stream.Airplane, airplane, 'airplane'],
-        [Stream.Train, train, 'train'],
-        [Stream.Lantern, lantern, 'lantern'],
-      ]
-      streams.sort((a, b) => a[1].at - b[1].at || a[0] - b[0])
-      const [stream, cursor, kind] = streams[0]
-      if (cursor.at >= until) break
-      const at = cursor.at
-      const fits = lifeFitsPhase(kind, weatherAt(at).phase)
-      const quiet = kind === 'train' ? !heroActiveAt(at) : !anyRareActiveAt(at)
-      const happens = fits && quiet && at >= lastLifeEnd
-      if (happens) {
-        const life = makeLife(kind, at, rngFor(seed, stream, cursor.index + DETAILS))
-        let endsAt = at + (life.duration ?? 0)
-        // Aurora and the great meteor clear the sky of crossings as they arrive.
-        const clearing = firstStartIn(heroes, at, endsAt, (hero) => hero.type === 'rare' && (hero.rare === 'aurora' || hero.rare === 'great-meteor'))
-        if (clearing) {
-          life.cancelledAt = clearing.at
-          endsAt = clearing.at + 1_600
+  /** The cycle's notable moments, fog and airplane: placed so none overlap. */
+  function makeEvents(index: number, tides: TideSegment[], weather: Omit<WeatherSegment, 'nextPhase' | 'previousPhase'>[]): PlannedEvent[] {
+    const events: PlannedEvent[] = []
+    const GAP = MINUTE
+    const free = (at: number, endsAt: number) => events.every((e) => endsAt + GAP <= e.at || at >= e.endsAt + GAP)
+
+    // Try a few spots inside the allowed tides; give up quietly if the cycle is full.
+    const place = (rng: Rng, allowed: readonly Tide[], duration: number): number | null => {
+      const spans = tides.filter((t) => allowed.includes(t.tide)).map((t) => [t.startsAt + 30 * SECOND, t.endsAt - 30 * SECOND - duration] as const).filter(([a, b]) => b > a)
+      const total = spans.reduce((sum, [a, b]) => sum + (b - a), 0)
+      if (total <= 0) return null
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        let offset = rng.next() * total
+        for (const [a, b] of spans) {
+          if (offset < b - a) {
+            const at = a + offset
+            if (free(at, at + duration)) return at
+            break
+          }
+          offset -= b - a
         }
-        lives.push({ id: eventId(stream, cursor.index), type: 'life', life, at, endsAt })
-        lastLifeEnd = endsAt
       }
-      cursor.index += 1
-      const nextRng = rngFor(seed, stream, cursor.index)
-      if (kind === 'train') cursor.at = at + nextRng.between(2, 4) * HOUR // a missed train just waits for the next
-      else if (!happens) cursor.at = at + nextRng.between(5, 11) * MINUTE
-      else cursor.at = at + (kind === 'airplane' ? nextRng.between(45, 100) : nextRng.between(70, 140)) * MINUTE
+      return null
     }
-    lifeHorizon = until
+
+    const addRare = (stream: Stream, slot: number, rare: RareEventKind, at: number) => {
+      events.push({ id: eventId(stream, index, slot), type: 'rare', rare, at, endsAt: at + RARE_DURATION[rare] })
+    }
+    const addLife = (stream: Stream, slot: number, kind: AmbientLifeEventKind, rng: Rng, allowed: readonly Tide[]) => {
+      const life = makeLife(kind, 0, rng)
+      const at = place(rng, allowed, life.duration ?? 0)
+      if (at === null) return
+      events.push({ id: eventId(stream, index, slot), type: 'life', life: { ...life, startedAt: at }, at, endsAt: at + (life.duration ?? 0) })
+    }
+
+    // 1. Very rare: only in the deep tide.
+    const rare = rngFor(seed, Stream.VeryRare, index)
+    if (rare.chance(VERY_RARE_CHANCE)) {
+      const kind = rare.chance(0.6) ? 'aurora' : 'supernova'
+      const at = place(rare, ['deep'], RARE_DURATION[kind])
+      if (at !== null) addRare(Stream.VeryRare, 0, kind, at)
+    }
+
+    // 2. Fog settles as rain clears, on wet ground.
+    const clearing = weather.find((w) => w.phase === 'clearing')
+    const fogRng = rngFor(seed, Stream.Fog, index)
+    if (clearing && fogRng.chance(FOG_CHANCE)) {
+      const at = clearing.startsAt + fogRng.between(10, 38) * SECOND
+      if (free(at, at + RARE_DURATION['ground-fog'])) addRare(Stream.Fog, 0, 'ground-fog', at)
+    }
+
+    // 3. A new world proves it's alive: an owl or a lantern in its first minutes.
+    if (index === 0) {
+      const opening = rngFor(seed, Stream.Opening, 0)
+      if (opening.chance(0.5)) {
+        const at = place(opening, ['lively'], RARE_DURATION.owl)
+        if (at !== null) addRare(Stream.Opening, 0, 'owl', at)
+      } else {
+        addLife(Stream.Opening, 1, 'lantern', opening, ['lively'])
+      }
+    }
+
+    // 4. The cycle's notable moments.
+    const notable = rngFor(seed, Stream.Notable, index)
+    const count = pickWeighted(notable, NOTABLE_COUNT)
+    for (let slot = 0; slot < count; slot += 1) {
+      const kind = pickWeighted(notable, NOTABLE_KINDS)
+      if (kind === 'train' || kind === 'lantern') {
+        addLife(Stream.Notable, slot, kind, notable, NOTABLE_TIDES[kind])
+        continue
+      }
+      // Now and then an owl brings friends, or something stranger.
+      const variant = notable.next()
+      const rareKind: RareEventKind = kind === 'owl' ? (variant < 0.05 ? 'owl-ufo' : variant < 0.13 ? 'owl-army' : 'owl') : kind
+      const at = place(notable, NOTABLE_TIDES[kind], RARE_DURATION[rareKind])
+      if (at !== null) addRare(Stream.Notable, slot, rareKind, at)
+    }
+
+    // 5. Now and then an airplane crosses a calm sky.
+    const airplane = rngFor(seed, Stream.Airplane, index)
+    if (airplane.chance(AIRPLANE_CHANCE)) addLife(Stream.Airplane, 0, 'airplane', airplane, ['lively', 'still'])
+
+    // 6. A front rolling in dims the moon as it arrives.
+    for (const segment of weather) {
+      if (segment.phase !== 'rain-front' && segment.phase !== 'cold-front') continue
+      const veil = rngFor(seed, Stream.PhaseVeil, segment.index)
+      const duration = segment.phase === 'rain-front' ? veil.between(18_000, 32_000) : veil.between(20_000, 38_000)
+      events.push({ id: eventId(Stream.PhaseVeil, index, segment.index % 16), type: 'sky', sky: { kind: 'moon-veil', duration }, at: segment.startsAt, endsAt: segment.startsAt + duration })
+    }
+
+    return events.sort((a, b) => a.at - b.at || a.id - b.id)
   }
 
-  // Small moments (shooting stars, the moon's halo, fireflies, veils, distant
-  // flashes) are frequent, so they are worked out per hour-long block: any
-  // moment can be answered without replaying everything before it.
-  const microBlocks = new Map<number, PlannedEvent[]>()
+  const cycles: Cycle[] = []
+  let lastWeatherPhase: AlivePhase | null = null
 
-  function microBlock(block: number): PlannedEvent[] {
-    const cached = microBlocks.get(block)
+  function addCycle() {
+    const previous = cycles[cycles.length - 1]
+    const index = previous ? previous.index + 1 : 0
+    const startsAt = previous ? previous.endsAt : epoch
+    const tides = makeTides(index, startsAt)
+    const raw = makeWeather(index, tides)
+    const weather: WeatherSegment[] = raw.map((segment, i) => ({
+      ...segment,
+      previousPhase: i === 0 ? lastWeatherPhase : raw[i - 1].phase,
+      // The next cycle always opens calm.
+      nextPhase: i + 1 < raw.length ? raw[i + 1].phase : 'calm',
+    }))
+    lastWeatherPhase = weather[weather.length - 1].phase
+    cycles.push({ index, startsAt, endsAt: tides[tides.length - 1].endsAt, tides, weather, events: makeEvents(index, tides, raw) })
+  }
+
+  function ensureCycles(until: number) {
+    if (cycles.length === 0) addCycle()
+    while (cycles[cycles.length - 1].endsAt <= until) addCycle()
+  }
+
+  function cycleAt(time: number): Cycle {
+    const t = Math.max(epoch, time)
+    ensureCycles(t)
+    if (t < cycles[0].startsAt) return cycles[0] // older than retained history
+    let low = 0
+    let high = cycles.length - 1
+    while (low < high) {
+      const mid = (low + high + 1) >> 1
+      if (cycles[mid].startsAt <= t) low = mid
+      else high = mid - 1
+    }
+    return cycles[low]
+  }
+
+  function tideAt(time: number): TideSegment {
+    const t = Math.max(epoch, time)
+    const cycle = cycleAt(t)
+    return cycle.tides.find((tide) => t < tide.endsAt) ?? cycle.tides[cycle.tides.length - 1]
+  }
+
+  function weatherAt(time: number): WeatherSegment {
+    const t = Math.max(epoch, time)
+    const cycle = cycleAt(t)
+    return cycle.weather.find((segment) => t < segment.endsAt) ?? cycle.weather[cycle.weather.length - 1]
+  }
+
+  // --- Small moments, worked out per cycle when first asked for ---------------
+
+  const microCache = new Map<number, PlannedEvent[]>()
+
+  function microFor(cycle: Cycle): PlannedEvent[] {
+    const cached = microCache.get(cycle.index)
     if (cached) return cached
-    const blockStart = epoch + block * MICRO_BLOCK
-    const blockEnd = blockStart + MICRO_BLOCK
-    ensureRares(blockEnd)
-    const rng = rngFor(seed, Stream.Micro, block)
+    const rng = rngFor(seed, Stream.Micro, cycle.index)
     const events: PlannedEvent[] = []
-    let n = 0
-    let at = blockStart + (block === 0 ? rng.between(12, 26) : rng.between(38, 92)) * SECOND
-    while (at < blockEnd) {
-      const phase = weatherAt(at).phase
-      const id = eventId(Stream.Micro, block * 4096 + n)
-      n += 1
-      if (phase !== 'storm' && !anyRareActiveAt(at)) {
-        if (phase === 'rain' || phase === 'rain-front' || phase === 'cold-front') {
+    const busy = (t: number) => cycle.events.some((e) => e.type === 'rare' && e.at <= t && t < e.endsAt)
+    let slot = 0
+    let at = cycle.startsAt + (cycle.index === 0 ? rng.between(12, 26) * SECOND : rng.between(...MICRO_GAP.lively))
+    while (at < cycle.endsAt) {
+      const tide = cycle.tides.find((t) => at < t.endsAt) ?? cycle.tides[cycle.tides.length - 1]
+      const phase = (cycle.weather.find((w) => at < w.endsAt) ?? cycle.weather[cycle.weather.length - 1]).phase
+      const id = eventId(Stream.Micro, cycle.index, slot)
+      slot += 1
+      if (phase !== 'storm' && !busy(at)) {
+        if (WET_SKY.has(phase)) {
           const roll = rng.next()
           const sky: Omit<AliveSkyEvent, 'id'> = roll < 0.52
             ? { kind: 'moon-veil', duration: rng.between(16_000, 34_000) }
@@ -459,24 +503,20 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
               : { kind: 'depth-flash', duration: rng.between(900, 1_350) }
           events.push({ id, type: 'sky', sky, at, endsAt: at + (sky.duration ?? 0) })
         } else {
-          const roll = rng.next()
-          if (roll < 0.20) {
+          const table = MICRO_KINDS[tide.tide === 'weather' ? 'lively' : tide.tide]
+          const kind = pickWeighted(rng, table)
+          if (kind === 'halo') {
             events.push({ id, type: 'halo', at, endsAt: at + rng.between(24, 48) * SECOND })
-          } else if (roll < 0.37) {
+          } else if (kind === 'fireflies') {
             const multiplier = rng.between(1.55, 2.25)
             events.push({ id, type: 'fireflies', multiplier, at, endsAt: at + rng.between(70, 180) * SECOND })
-          } else if (roll < 0.55) {
-            const sky: Omit<AliveSkyEvent, 'id'> = {
-              kind: 'meteor-shower',
-              direction: rng.chance(0.5) ? 1 : -1,
-              count: 4 + Math.floor(rng.next() * 4),
-              duration: rng.between(6_200, 9_000),
-            }
+          } else if (kind === 'meteor-shower') {
+            const sky: Omit<AliveSkyEvent, 'id'> = { kind, direction: rng.chance(0.5) ? 1 : -1, count: 4 + Math.floor(rng.next() * 4), duration: rng.between(6_200, 9_000) }
             events.push({ id, type: 'sky', sky, at, endsAt: at + (sky.duration ?? 0) })
-          } else if (roll < 0.78) {
+          } else if (kind === 'shooting-star') {
             const direction = rng.chance(0.5) ? 1 : -1
             const sky: Omit<AliveSkyEvent, 'id'> = {
-              kind: 'shooting-star',
+              kind,
               startX: direction > 0 ? rng.between(8, 46) : rng.between(54, 90),
               startY: rng.between(6, 27),
               travelX: direction * rng.between(46, 78),
@@ -485,8 +525,8 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
               direction,
             }
             events.push({ id, type: 'sky', sky, at, endsAt: at + (sky.duration ?? 0) })
-          } else if (roll < 0.98) {
-            const sky: Omit<AliveSkyEvent, 'id'> = { kind: 'moon-veil', duration: rng.between(18_000, 36_000) }
+          } else if (kind === 'moon-veil') {
+            const sky: Omit<AliveSkyEvent, 'id'> = { kind, duration: rng.between(18_000, 36_000) }
             events.push({ id, type: 'sky', sky, at, endsAt: at + (sky.duration ?? 0) })
           } else {
             // Rarely, one of the things crossing the sky actually reaches the world.
@@ -494,73 +534,56 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
           }
         }
       }
-      at += rng.between(38, 92) * SECOND
+      at += rng.between(...MICRO_GAP[tide.tide])
     }
-    microBlocks.set(block, events)
+    microCache.set(cycle.index, events)
     return events
   }
 
-  // A front rolling in dims the moon as it arrives.
-  function phaseVeils(from: number, to: number): PlannedEvent[] {
-    ensureWeather(to)
-    const veils: PlannedEvent[] = []
-    for (const segment of segments) {
-      if (segment.startsAt < from || segment.startsAt >= to) continue
-      if (segment.phase !== 'rain-front' && segment.phase !== 'cold-front') continue
-      const rng = rngFor(seed, Stream.PhaseVeil, segment.index)
-      const duration = segment.phase === 'rain-front' ? rng.between(18_000, 32_000) : rng.between(20_000, 38_000)
-      veils.push({ id: eventId(Stream.PhaseVeil, segment.index), type: 'sky', sky: { kind: 'moon-veil', duration }, at: segment.startsAt, endsAt: segment.startsAt + duration })
-    }
-    return veils
-  }
+  // --- Forgetting the distant past ------------------------------------------
 
   let furthest = epoch
   function forget(now: number) {
     if (now <= furthest) return
     furthest = now
     const keepAfter = furthest - RETAIN
-    const prune = (list: PlannedEvent[]) => {
-      let drop = 0
-      while (drop < list.length && list[drop].endsAt < keepAfter) drop += 1
-      if (drop > 256) list.splice(0, drop)
+    let drop = 0
+    while (drop < cycles.length - 1 && cycles[drop].endsAt < keepAfter) drop += 1
+    if (drop > 64) {
+      for (const cycle of cycles.slice(0, drop)) microCache.delete(cycle.index)
+      cycles.splice(0, drop)
     }
-    prune(heroes)
-    prune(rares)
-    prune(lives)
-    let dropSegments = 0
-    while (dropSegments < segments.length - 1 && segments[dropSegments].endsAt < keepAfter) dropSegments += 1
-    if (dropSegments > 256) segments.splice(0, dropSegments)
-    for (const block of microBlocks.keys()) if (epoch + (block + 1) * MICRO_BLOCK < keepAfter) microBlocks.delete(block)
   }
+
+  // --- Questions ----------------------------------------------------------------
 
   /** Every event that starts in [from, to), in time order. */
   function eventsBetween(from: number, to: number): PlannedEvent[] {
     const start = Math.max(epoch, from)
     if (to <= start) return []
-    ensureLife(to)
-    const inRange = (event: PlannedEvent) => event.at >= start && event.at < to
-    const found = [
-      ...heroes.filter(inRange),
-      ...rares.filter(inRange),
-      ...lives.filter(inRange),
-      ...phaseVeils(start, to),
-    ]
-    const firstBlock = Math.floor((start - epoch) / MICRO_BLOCK)
-    const lastBlock = Math.floor((to - 1 - epoch) / MICRO_BLOCK)
-    for (let block = firstBlock; block <= lastBlock; block += 1) found.push(...microBlock(block).filter(inRange))
+    ensureCycles(to)
+    const found: PlannedEvent[] = []
+    const first = cycleAt(start)
+    for (const cycle of cycles) {
+      if (cycle.endsAt <= start || cycle.index < first.index) continue
+      if (cycle.startsAt >= to) break
+      for (const event of cycle.events) if (event.at >= start && event.at < to) found.push(event)
+      for (const event of microFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
+    }
     forget(to)
     return found.sort((a, b) => a.at - b.at || a.id - b.id)
   }
 
-  /** The world at one moment: its weather, and every event still under way. */
+  /** The world at one moment: its tide, weather, and every event still under way. */
   function worldAt(time: number) {
     const t = Math.max(epoch, time)
     const weather = weatherAt(t)
+    const tide = tideAt(t)
     const active = eventsBetween(t - 5 * MINUTE, t + 1).filter((event) => event.endsAt > t)
-    return { time: t, weather, active }
+    return { time: t, tide, weather, active }
   }
 
-  return { seed, epoch, weatherAt, eventsBetween, worldAt }
+  return { seed, epoch, tideAt, weatherAt, eventsBetween, worldAt }
 }
 
 export type WorldPlan = ReturnType<typeof createWorldPlan>

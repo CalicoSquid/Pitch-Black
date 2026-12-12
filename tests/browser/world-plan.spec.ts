@@ -43,6 +43,9 @@ test('the page shows exactly the weather its world plan says, moment by moment',
 })
 
 test('a planned airplane crosses the sky at its planned moment', async ({ page }) => {
+  // The jump to the airplane runs an hour of world time in one go, with no
+  // chance for React to draw in between. The opening lantern never renders, so
+  // this also proves a crossing that never finished can't block the sky forever.
   test.slow()
   const errors = await boot(page, `/?world=black&alive=1&seed=${SEED}&time=manual&timeStart=${START}`)
   const plan = createWorldPlan({ seed: SEED, epoch: EPOCH })
