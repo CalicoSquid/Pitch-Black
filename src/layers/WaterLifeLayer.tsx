@@ -12,6 +12,7 @@ import {
   stormSignal,
   worldIndexAt,
 } from '../world/worldState'
+import { worldClock } from '../world/worldClock'
 
 type WaterLifeTestMode = 'lotus' | 'bubbles' | null
 
@@ -150,8 +151,8 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
     let previousHadBubbles = false
     let previousWaterY = Number.NaN
     let lotusId = 1
-    let nextLotusAt = performance.now() + 45_000 + Math.random() * 75_000
-    let nextBubbleAt = performance.now() + 7 * 60_000 + Math.random() * 8 * 60_000
+    let nextLotusAt = worldClock.now() + 45_000 + Math.random() * 75_000
+    let nextBubbleAt = worldClock.now() + 7 * 60_000 + Math.random() * 8 * 60_000
     let rainBeganAt = 0
     let lastLightningVersion = lightningGroundStrikeSignal.version
     let testCycleAt = 0
@@ -349,7 +350,7 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
       }
     }
 
-    let lastFrame = performance.now()
+    let lastFrame = worldClock.now()
     let nextFrameDue = lastFrame
     const draw = (now: number) => {
       if (disposed) return
@@ -424,7 +425,7 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
       previousWaterY = waterY
 
       cancelSceneFrame(raf)
-      window.clearTimeout(idleTimer)
+      worldClock.clearTimeout(idleTimer)
 
       // WaterLife is deliberately low-frequency compared with the weather
       // renderer. Bubble motion still gets a smooth 30fps cadence. Growing,
@@ -448,20 +449,20 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
             ? 167
             : 500
 
-      nextFrameDue = Math.max(nextFrameDue + delay, performance.now())
-      const wait = Math.max(0, nextFrameDue - performance.now() - 8)
-      idleTimer = window.setTimeout(() => {
+      nextFrameDue = Math.max(nextFrameDue + delay, worldClock.now())
+      const wait = Math.max(0, nextFrameDue - worldClock.now() - 8)
+      idleTimer = worldClock.setTimeout(() => {
         // Only discard elapsed time while truly idle. Active bubble physics must
         // receive the full scheduled dt rather than just the final rAF delay.
-        if (!hasLife && test === null) lastFrame = performance.now()
+        if (!hasLife && test === null) lastFrame = worldClock.now()
         raf = requestSceneFrame(draw)
       }, wait)
     }
 
     const wakeForLightning = () => {
-      window.clearTimeout(idleTimer)
+      worldClock.clearTimeout(idleTimer)
       cancelSceneFrame(raf)
-      nextFrameDue = performance.now()
+      nextFrameDue = worldClock.now()
       raf = requestSceneFrame(draw)
     }
 
@@ -473,7 +474,7 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
     return () => {
       disposed = true
       cancelSceneFrame(raf)
-      window.clearTimeout(idleTimer)
+      worldClock.clearTimeout(idleTimer)
       window.removeEventListener('resize', resize)
       surface.dispose()
       window.removeEventListener(LIGHTNING_FLASH_EVENT, wakeForLightning)

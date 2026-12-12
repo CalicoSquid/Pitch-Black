@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties } from 'react'
+import { worldClock } from '../world/worldClock'
 
 type ClockDisplayProps = {
   awake: boolean
@@ -20,8 +21,8 @@ const dateFormatter = new Intl.DateTimeFormat(undefined, {
 })
 
 export function ClockDisplay({ awake }: ClockDisplayProps) {
-  const [now, setNow] = useState(new Date())
-  const [driftStep, setDriftStep] = useState(() => Math.floor(Date.now() / 300_000))
+  const [now, setNow] = useState(worldClock.wallDate())
+  const [driftStep, setDriftStep] = useState(() => Math.floor(worldClock.wallNow() / 300_000))
 
   const drift = useMemo(() => {
     const positions = [
@@ -34,26 +35,26 @@ export function ClockDisplay({ awake }: ClockDisplayProps) {
     let timer = 0
 
     const tick = () => {
-      const next = new Date()
+      const next = worldClock.wallDate()
       setNow(next)
       setDriftStep(Math.floor(next.getTime() / 300_000))
 
       const delay = 60_000 - (next.getTime() % 60_000) + 20
-      timer = window.setTimeout(tick, delay)
+      timer = worldClock.setTimeout(tick, delay)
     }
 
-    const initialDelay = 60_000 - (Date.now() % 60_000) + 20
-    timer = window.setTimeout(tick, initialDelay)
+    const initialDelay = 60_000 - (worldClock.wallNow() % 60_000) + 20
+    timer = worldClock.setTimeout(tick, initialDelay)
 
     const refreshAfterSleep = () => {
       if (document.visibilityState !== 'visible') return
-      window.clearTimeout(timer)
+      worldClock.clearTimeout(timer)
       tick()
     }
 
     document.addEventListener('visibilitychange', refreshAfterSleep)
     return () => {
-      window.clearTimeout(timer)
+      worldClock.clearTimeout(timer)
       document.removeEventListener('visibilitychange', refreshAfterSleep)
     }
   }, [])

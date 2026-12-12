@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { worldClock } from '../world/worldClock'
 
 export function useIdleControls(delay = 3200) {
   const [visible, setVisible] = useState(true)
@@ -6,15 +7,15 @@ export function useIdleControls(delay = 3200) {
 
   const wake = useCallback(() => {
     setVisible(true)
-    if (timer.current !== null) window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => {
+    if (timer.current !== null) worldClock.clearTimeout(timer.current)
+    timer.current = worldClock.setTimeout(() => {
       timer.current = null
       setVisible(false)
     }, delay)
   }, [delay])
 
   useEffect(() => {
-    timer.current = window.setTimeout(() => {
+    timer.current = worldClock.setTimeout(() => {
       timer.current = null
       setVisible(false)
     }, delay)
@@ -36,7 +37,7 @@ export function useIdleControls(delay = 3200) {
     return () => {
       events.forEach((event) => window.removeEventListener(event, wake))
       document.removeEventListener('focusin', wake)
-      if (timer.current !== null) window.clearTimeout(timer.current)
+      if (timer.current !== null) worldClock.clearTimeout(timer.current)
       timer.current = null
     }
   }, [delay, wake])

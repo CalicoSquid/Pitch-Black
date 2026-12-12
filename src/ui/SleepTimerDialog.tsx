@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { worldClock } from '../world/worldClock'
 
 const TIMER_OPTIONS = [30, 60, 120, 240] as const
 
@@ -19,8 +20,8 @@ function formatRemaining(milliseconds: number) {
 
 function formatEnd(timestamp: number) {
   const end = new Date(timestamp)
-  const now = new Date()
-  const tomorrow = new Date()
+  const now = worldClock.wallDate()
+  const tomorrow = worldClock.wallDate()
   tomorrow.setDate(tomorrow.getDate() + 1)
   const time = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(end)
   if (end.toDateString() === now.toDateString()) return `Today, ${time}`

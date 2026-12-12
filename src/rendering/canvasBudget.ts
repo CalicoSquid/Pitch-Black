@@ -1,3 +1,5 @@
+import { realClock, worldClock } from '../world/worldClock'
+
 // All procedural layers share a rendering budget. RAM alone is not a useful
 // graphics benchmark (and Firefox does not expose navigator.deviceMemory).
 const PROFILES = [
@@ -50,10 +52,17 @@ function initialize() {
   const armLinux = /Linux/i.test(navigator.userAgent) && /aarch64|armv[78]|arm64/i.test(navigator.userAgent)
   governor.level = quality === 'low' ? 2 : quality === 'balanced' || armLinux ? 1 : 0
   publishBudget()
+  // Manual time (recording): frames come from worldClock.step(), never from the
+  // display, and quality stays fixed so a long render can't change mid-way.
+  if (worldClock.manual) {
+    worldClock.onManualFrame(frame)
+    return
+  }
   document.addEventListener('visibilitychange', () => {
     resetFrameTiming()
     if (document.visibilityState === 'hidden') {
-      if (nativeFrame) window.cancelAnimationFrame(nativeFrame)
+      // eslint-disable-next-line no-restricted-properties -- the one real frame source
+    if (nativeFrame) window.cancelAnimationFrame(nativeFrame)
       nativeFrame = 0
     } else {
       schedule()
@@ -131,22 +140,24 @@ function resetFrameTiming() {
 }
 
 function schedule() {
+  if (worldClock.manual) return
   if (!nativeFrame && !dispatching && callbacks.size && document.visibilityState !== 'hidden') {
+    // eslint-disable-next-line no-restricted-properties -- the one real frame source
     nativeFrame = window.requestAnimationFrame(frame)
   }
 }
 
 function frame(time: number) {
   nativeFrame = 0
-  if (document.visibilityState === 'hidden') { resetFrameTiming(); return }
-  if (lastNativeTime && governor.observe(time - lastNativeTime, lastWorkMs)) publishBudget()
+  if (!worldClock.manual && document.visibilityState === 'hidden') { resetFrameTiming(); return }
+  if (!worldClock.manual && lastNativeTime && governor.observe(time - lastNativeTime, lastWorkMs)) publishBudget()
   lastNativeTime = time
   lastWorkMs = 0
   const interval = 1000 / PROFILES[governor.level].fps
   // Tolerance avoids accidentally halving frame rate due to timestamp jitter.
   if (time - lastDrawTime >= interval - 0.75) {
     lastDrawTime = time
-    const started = performance.now()
+    const started = realClock.now()
     const handles = [...callbacks.keys()]
     dispatching = true
     for (const handle of handles) {
@@ -159,7 +170,7 @@ function frame(time: number) {
       }
     }
     dispatching = false
-    lastWorkMs = performance.now() - started
+    lastWorkMs = realClock.now() - started
   }
   if (!callbacks.size) resetFrameTiming()
   schedule()
@@ -176,6 +187,7 @@ export function requestSceneFrame(callback: FrameRequestCallback): number {
 export function cancelSceneFrame(handle: number) {
   callbacks.delete(handle)
   if (!callbacks.size && !dispatching) {
+    // eslint-disable-next-line no-restricted-properties -- the one real frame source
     if (nativeFrame) window.cancelAnimationFrame(nativeFrame)
     nativeFrame = 0
     resetFrameTiming()

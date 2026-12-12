@@ -13,6 +13,7 @@ import {
 import { lightningIgnitionSignal } from '../world/lightningSignal'
 import { pitchWorld, worldIndexAt } from '../world/worldState'
 import type { AlivePhase, AmbientLifeEvent, AmbientLifeEventKind } from './useAliveWorld'
+import { realClock, worldClock } from '../world/worldClock'
 
 type AmbientLifeLayerProps = {
   event: AmbientLifeEvent
@@ -108,8 +109,8 @@ function Train({ event, phase }: { event: AmbientLifeEvent; phase?: AlivePhase }
     const travelY = (initial.travelY ?? -3.6) / 100
     const startScale = initial.startScale ?? 1.05
     const endScale = initial.endScale ?? 0.76
-    const elapsedBeforeMount = Math.max(0, Date.now() - (initial.startedAt ?? Date.now()))
-    const startedAt = performance.now() - elapsedBeforeMount
+    const elapsedBeforeMount = Math.max(0, worldClock.wallNow() - (initial.startedAt ?? worldClock.wallNow()))
+    const startedAt = worldClock.now() - elapsedBeforeMount
     let raf = 0
     let lastPublished = 0
 
@@ -129,7 +130,7 @@ function Train({ event, phase }: { event: AmbientLifeEvent; phase?: AlivePhase }
         const fadeOut = 1 - smoothStep((progress - 0.90) / 0.10)
         const distanceFade = 1 - progress * 0.24
         const cancelledAt = eventRef.current.cancelledAt
-        const exitFade = cancelledAt ? 1 - smoothStep((Date.now() - cancelledAt) / 1_400) : 1
+        const exitFade = cancelledAt ? 1 - smoothStep((worldClock.wallNow() - cancelledAt) / 1_400) : 1
         const alpha = fadeIn * fadeOut * distanceFade * weatherVisibility(phaseRef.current) * exitFade
 
         publishAmbientTrain(
@@ -229,8 +230,8 @@ function Lantern({
     const pauseADuration = 0.008 + seeded(seed + 5.7) * 0.012
     const pauseBDuration = 0.006 + seeded(seed + 6.3) * 0.014
     const totalPaused = pauseADuration + pauseBDuration
-    const elapsedBeforeMount = Math.max(0, Date.now() - (initial.startedAt ?? Date.now()))
-    const startedAt = performance.now() - elapsedBeforeMount
+    const elapsedBeforeMount = Math.max(0, worldClock.wallNow() - (initial.startedAt ?? worldClock.wallNow()))
+    const startedAt = worldClock.now() - elapsedBeforeMount
     let raf = 0
     let lastPublished = 0
     let lastX = direction > 0 ? -window.innerWidth * 0.065 : window.innerWidth * 1.065
@@ -538,7 +539,7 @@ function Lantern({
         const fadeIn = smoothStep(progress / 0.045)
         const fadeOut = reaction === 'none' ? 1 - smoothStep((progress - 0.955) / 0.045) : 1
         const cancelledAt = eventRef.current.cancelledAt
-        const exitFade = cancelledAt ? 1 - smoothStep((Date.now() - cancelledAt) / 1_400) : 1
+        const exitFade = cancelledAt ? 1 - smoothStep((worldClock.wallNow() - cancelledAt) / 1_400) : 1
         const alpha = fadeIn * fadeOut * reactionFade * lanternWeatherVisibility(phaseRef.current) * exitFade
 
         publishAmbientLantern(
@@ -584,7 +585,7 @@ function useTrainAudio(event: AmbientLifeEvent, soundOn: boolean) {
 
     const output = getPitchAudioOutput(audioCtx)
     const durationSeconds = duration / 1000
-    const eventStartedAt = startedAt ?? Date.now()
+    const eventStartedAt = startedAt ?? worldClock.wallNow()
     let disposed = false
     let hornTimer = 0
     let bedStopTimer = 0
@@ -594,7 +595,7 @@ function useTrainAudio(event: AmbientLifeEvent, soundOn: boolean) {
     let hornSource: AudioBufferSourceNode | null = null
     let hornGain: GainNode | null = null
 
-    const elapsedSeconds = () => Math.max(0, (Date.now() - eventStartedAt) / 1000)
+    const elapsedSeconds = () => Math.max(0, (worldClock.wallNow() - eventStartedAt) / 1000)
 
     const disconnectBed = () => {
       try { bedSource?.disconnect() } catch { /* harmless */ }
@@ -654,7 +655,7 @@ function useTrainAudio(event: AmbientLifeEvent, soundOn: boolean) {
 
           const startHorn = () => {
             if (disposed || audioCtx.state !== 'running') return
-            const elapsedMs = Math.max(0, Date.now() - eventStartedAt)
+            const elapsedMs = Math.max(0, worldClock.wallNow() - eventStartedAt)
             const offsetSeconds = Math.max(0, (elapsedMs - delay) / 1000)
             if (offsetSeconds >= buffer.duration - 0.05) return
 
@@ -667,9 +668,9 @@ function useTrainAudio(event: AmbientLifeEvent, soundOn: boolean) {
             hornSource.start(audioCtx.currentTime, offsetSeconds)
           }
 
-          const remainingDelay = delay - Math.max(0, Date.now() - eventStartedAt)
+          const remainingDelay = delay - Math.max(0, worldClock.wallNow() - eventStartedAt)
           if (remainingDelay <= 0) startHorn()
-          else hornTimer = window.setTimeout(startHorn, remainingDelay)
+          else hornTimer = worldClock.setTimeout(startHorn, remainingDelay)
         })
         .catch(() => {
           // No synthetic fallback: silence is better than an artificial horn.
@@ -678,9 +679,9 @@ function useTrainAudio(event: AmbientLifeEvent, soundOn: boolean) {
 
     return () => {
       disposed = true
-      window.clearTimeout(hornTimer)
-      window.clearTimeout(bedStopTimer)
-      window.clearTimeout(hornStopTimer)
+      worldClock.clearTimeout(hornTimer)
+      realClock.clearTimeout(bedStopTimer)
+      realClock.clearTimeout(hornStopTimer)
 
       if (audioCtx.state === 'running') {
         const now = audioCtx.currentTime
@@ -688,7 +689,7 @@ function useTrainAudio(event: AmbientLifeEvent, soundOn: boolean) {
           bedGain.gain.cancelScheduledValues(now)
           bedGain.gain.setValueAtTime(bedGain.gain.value, now)
           bedGain.gain.linearRampToValueAtTime(0, now + 1.0)
-          bedStopTimer = window.setTimeout(() => {
+          bedStopTimer = realClock.setTimeout(() => {
             try { bedSource?.stop() } catch { /* already stopped */ }
             disconnectBed()
           }, 1050)
@@ -697,7 +698,7 @@ function useTrainAudio(event: AmbientLifeEvent, soundOn: boolean) {
           hornGain.gain.cancelScheduledValues(now)
           hornGain.gain.setValueAtTime(hornGain.gain.value, now)
           hornGain.gain.linearRampToValueAtTime(0, now + 0.55)
-          hornStopTimer = window.setTimeout(() => {
+          hornStopTimer = realClock.setTimeout(() => {
             try { hornSource?.stop() } catch { /* already stopped */ }
             disconnectHorn()
           }, 600)
@@ -721,9 +722,9 @@ export function AmbientLifeLayer({ event, soundOn, phase, onComplete, testReacti
     // legitimately run past the originally scheduled crossing duration.
     if (event.kind === 'lantern') return
     const duration = event.duration ?? (event.kind === 'train' ? 92_000 : 190_000)
-    const elapsed = Math.max(0, Date.now() - (event.startedAt ?? Date.now()))
-    const timer = window.setTimeout(() => onComplete?.(event.kind, event.id), Math.max(0, duration - elapsed) + 250)
-    return () => window.clearTimeout(timer)
+    const elapsed = Math.max(0, worldClock.wallNow() - (event.startedAt ?? worldClock.wallNow()))
+    const timer = worldClock.setTimeout(() => onComplete?.(event.kind, event.id), Math.max(0, duration - elapsed) + 250)
+    return () => worldClock.clearTimeout(timer)
   }, [event, onComplete])
 
   if (event.kind === 'train') return <Train event={event} phase={phase} />

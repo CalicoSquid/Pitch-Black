@@ -6,6 +6,7 @@ import { loadPitchAudioAsset, SNOW_WIND_FILE } from '../audio/audioAssets'
 import { fireflySignal } from '../world/fireflySignal'
 import { lightningGroundStrikeSignal } from '../world/lightningSignal'
 import { ensureWorld, pitchWorld, snowSurfaceYAtIndex, stormSignal } from '../world/worldState'
+import { realClock, worldClock } from '../world/worldClock'
 
 type Flake = {
   sprite: HTMLCanvasElement
@@ -144,7 +145,7 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
       if (!nodes) return
       const { gain, filter, source } = nodes
       gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.3)
-      window.setTimeout(() => {
+      realClock.setTimeout(() => {
         try { source.stop() } catch { /* already stopped */ }
         try { source.disconnect() } catch { /* harmless */ }
         try { filter.disconnect() } catch { /* harmless */ }
@@ -178,13 +179,13 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
       value: 0,
       target: 0,
       phase: 'calm',
-      nextChange: performance.now() + 9000 + Math.random() * 10000,
+      nextChange: worldClock.now() + 9000 + Math.random() * 10000,
     }
     let depositionCarry = 0
     let snowfallIntensity = 0.78
     let snowfallTarget = 0.78
     let currentSnowfallMix = activeRef.current ? 1 : 0
-    let nextSnowfallShift = performance.now() + 12000
+    let nextSnowfallShift = worldClock.now() + 12000
     const driftPatternPhase = Math.random() * Math.PI * 2
 
     let snowDepthCeiling = Math.min(52, Math.max(28, height * 0.06))
@@ -597,8 +598,8 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
       )
     }
 
-    let lastFrameTime = performance.now()
-    let simTime = performance.now()
+    let lastFrameTime = worldClock.now()
+    let simTime = worldClock.now()
     let weatherMix = activeRef.current ? 1 : 0
     let wasActive = activeRef.current
     let aliveRiseTau = 34_000 + Math.random() * 8_000
@@ -691,7 +692,7 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
           ctx.clearRect(0, 0, width, height)
           idleCleared = true
         }
-        idleTimer = window.setTimeout(() => {
+        idleTimer = worldClock.setTimeout(() => {
           raf = requestSceneFrame(draw)
         }, 200)
         return
@@ -833,7 +834,7 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
 
     return () => {
       cancelSceneFrame(raf)
-      window.clearTimeout(idleTimer)
+      worldClock.clearTimeout(idleTimer)
       window.removeEventListener('resize', resetCanvas)
       surface.dispose()
     }

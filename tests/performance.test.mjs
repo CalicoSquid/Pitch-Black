@@ -2,11 +2,12 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
+import { linkWorldClock } from './support/link-world-clock.mjs'
 
 async function loadSource(path) {
   const source = await readFile(new URL(path, import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } })
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`)
+  return import(`data:text/javascript;base64,${Buffer.from(linkWorldClock(outputText)).toString('base64')}`)
 }
 
 const { AudioBufferCache } = await loadSource('../src/audio/audioBufferCache.ts')

@@ -1,3 +1,4 @@
+import { realClock } from '../world/worldClock'
 export type SunriseAudioStatus = 'idle' | 'ready' | 'unavailable' | 'lost'
 
 export const MORNING_AMBIENCE_URL = '/audio/summer-dawn-birds-phoenix-arizona.mp3'
@@ -249,7 +250,7 @@ export class SunriseAudioController {
   }
 
   private clearMorningStopTimer() {
-    if (this.morningStopTimer !== null) window.clearTimeout(this.morningStopTimer)
+    if (this.morningStopTimer !== null) realClock.clearTimeout(this.morningStopTimer)
     this.morningStopTimer = null
     this.morningStopSource = null
   }
@@ -259,7 +260,7 @@ export class SunriseAudioController {
     if (this.morningStopTimer !== null && this.morningStopSource === source) return
     this.clearMorningStopTimer()
     this.morningStopSource = source
-    this.morningStopTimer = window.setTimeout(() => {
+    this.morningStopTimer = realClock.setTimeout(() => {
       this.morningStopTimer = null
       this.morningStopSource = null
       this.stopMorningSource(source)
@@ -454,7 +455,7 @@ export class SunriseAudioController {
     this.clearLoopTimer()
     if (this.wakeLevel > 0.001 && shouldStart()) {
       this.makeChime(now + 0.08)
-      this.loopTimer = window.setInterval(() => {
+      this.loopTimer = realClock.setInterval(() => {
         if (generation !== this.generation || !this.context || this.context.state !== 'running' || !shouldStart()) {
           this.clearLoopTimer()
           return
@@ -494,7 +495,7 @@ export class SunriseAudioController {
 
   private clearLoopTimer() {
     if (this.loopTimer === null) return
-    window.clearInterval(this.loopTimer)
+    realClock.clearInterval(this.loopTimer)
     this.loopTimer = null
   }
 
@@ -542,7 +543,7 @@ export class SunriseAudioController {
         try { tone.oscillator.stop(now + Math.max(0.05, fadeSeconds)) } catch { /* already stopped */ }
       }
       this.activeTones.clear()
-      await new Promise<void>((resolve) => window.setTimeout(resolve, Math.min(900, Math.max(60, fadeSeconds * 1000 + 30))))
+      await new Promise<void>((resolve) => realClock.setTimeout(resolve, Math.min(900, Math.max(60, fadeSeconds * 1000 + 30))))
       try { await context.close() } catch { /* browser may already have closed it */ }
     } finally {
       this.setStatus('idle')

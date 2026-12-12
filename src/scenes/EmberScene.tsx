@@ -13,6 +13,7 @@ import {
   worldResetSignal,
   worldIndexAt,
 } from '../world/worldState'
+import { realClock, worldClock } from '../world/worldClock'
 
 export function EmberScene({
   speed,
@@ -79,7 +80,7 @@ export function EmberScene({
     const surface = createCanvasSurface(canvas, ctx, 1.5)
     let raf = 0
     let idleTimer = 0
-    let last = performance.now()
+    let last = worldClock.now()
     let meteorStartedAt = -1
     let wasActive = false
     let lastExternalMeteorId = externalMeteorIdRef.current
@@ -162,7 +163,7 @@ export function EmberScene({
         gain.gain.cancelScheduledValues(audioCtx.currentTime)
         gain.gain.setTargetAtTime(0, audioCtx.currentTime, Math.max(0.03, fadeSeconds))
       }
-      fireStopTimer = window.setTimeout(() => {
+      fireStopTimer = realClock.setTimeout(() => {
         fireStopTimer = 0
         if (fireSource !== source || (hasIgnited && soundOnRef.current)) return
         try { source.stop() } catch { /* already stopped */ }
@@ -258,7 +259,7 @@ export function EmberScene({
       }
 
       if (fireStopTimer) {
-        window.clearTimeout(fireStopTimer)
+        realClock.clearTimeout(fireStopTimer)
         fireStopTimer = 0
       }
       const ac = ensureAudio()
@@ -1112,7 +1113,7 @@ export function EmberScene({
           ctx.clearRect(0, 0, width, height)
           lastVisualFrame = -1
         }
-        idleTimer = window.setTimeout(() => {
+        idleTimer = worldClock.setTimeout(() => {
           idleTimer = 0
           raf = requestSceneFrame(draw)
         }, 200)
@@ -1137,8 +1138,8 @@ export function EmberScene({
 
     return () => {
       cancelSceneFrame(raf)
-      window.clearTimeout(idleTimer)
-      window.clearTimeout(fireStopTimer)
+      worldClock.clearTimeout(idleTimer)
+      realClock.clearTimeout(fireStopTimer)
       window.removeEventListener('resize', resize)
       surface.dispose()
       if (whooshGain && audioCtx) whooshGain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05)

@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import type { LayerState, Scene } from '../types'
 import type { RareEventKind, RareEventState } from '../layers/RareEventLayers'
 import { pitchWorld } from '../world/worldState'
+import { worldClock } from '../world/worldClock'
 
 export type AlivePhase =
   | 'calm'
@@ -272,7 +273,7 @@ function readHeroSchedule(): AliveHeroSchedule | null {
         version: 2,
         auroraNextAt: saved.auroraNextAt,
         greatMeteorNextAt: saved.greatMeteorNextAt,
-        supernovaNextAt: nextSupernovaAt(Date.now()),
+        supernovaNextAt: nextSupernovaAt(worldClock.wallNow()),
       }
     }
     if (typeof saved.supernovaNextAt !== 'number' || !Number.isFinite(saved.supernovaNextAt)) return null
@@ -399,7 +400,7 @@ function resolveAmbientLifeScheduleToNow(schedule: AmbientLifeSchedule, now: num
 
 function makeAmbientLifeEvent(kind: AmbientLifeEventKind, id: number): AmbientLifeEvent {
   const direction = Math.random() < 0.5 ? 1 : -1
-  const startedAt = Date.now()
+  const startedAt = worldClock.wallNow()
 
   if (kind === 'train') {
     return {
@@ -574,7 +575,7 @@ export function useAliveWorld({
     const current = timelineRef.current
     if (!current) return
 
-    const resolved = resolveTimelineToNow(current, Date.now())
+    const resolved = resolveTimelineToNow(current, worldClock.wallNow())
     timelineRef.current = resolved
     phaseRef.current = resolved.phase
     setPhase(resolved.phase)
@@ -637,7 +638,7 @@ export function useAliveWorld({
     }
 
     const clearRoutineMicroPresentation = () => {
-      window.clearTimeout(microEndTimer)
+      worldClock.clearTimeout(microEndTimer)
       setSkyEvent(null)
       setMoonHalo(false)
       setFireflyMultiplier(1)
@@ -663,12 +664,12 @@ export function useAliveWorld({
       // compositions own the screen. Supernova is compact enough to happen in
       // the same world without abruptly erasing an Airplane, Train or Lantern.
       if ((kind === 'aurora' || kind === 'great-meteor') && ambientLifeEventsRef.current.length > 0) {
-        const cancelledAt = Date.now()
+        const cancelledAt = worldClock.wallNow()
         const exiting = ambientLifeEventsRef.current.map((event) => ({ ...event, cancelledAt }))
         ambientLifeEventsRef.current = exiting
         setAmbientLifeEvents(exiting)
-        window.clearTimeout(ambientExitTimer)
-        ambientExitTimer = window.setTimeout(() => {
+        worldClock.clearTimeout(ambientExitTimer)
+        ambientExitTimer = worldClock.setTimeout(() => {
           const next = ambientLifeEventsRef.current.filter((event) => event.cancelledAt !== cancelledAt)
           ambientLifeEventsRef.current = next
           setAmbientLifeEvents(next)
@@ -699,21 +700,21 @@ export function useAliveWorld({
     }
 
     const scheduleAmbientLifeTimers = () => {
-      window.clearTimeout(airplaneTimer)
-      window.clearTimeout(trainTimer)
-      window.clearTimeout(lanternTimer)
+      worldClock.clearTimeout(airplaneTimer)
+      worldClock.clearTimeout(trainTimer)
+      worldClock.clearTimeout(lanternTimer)
       const schedule = ambientLifeScheduleRef.current
       if (!schedule) return
-      airplaneTimer = window.setTimeout(runAirplane, Math.max(0, schedule.airplaneNextAt - Date.now()))
-      trainTimer = window.setTimeout(runTrain, Math.max(0, schedule.trainNextAt - Date.now()))
-      lanternTimer = window.setTimeout(runLantern, Math.max(0, schedule.lanternNextAt - Date.now()))
+      airplaneTimer = worldClock.setTimeout(runAirplane, Math.max(0, schedule.airplaneNextAt - worldClock.wallNow()))
+      trainTimer = worldClock.setTimeout(runTrain, Math.max(0, schedule.trainNextAt - worldClock.wallNow()))
+      lanternTimer = worldClock.setTimeout(runLantern, Math.max(0, schedule.lanternNextAt - worldClock.wallNow()))
     }
 
     function runAirplane() {
       if (disposed) return
       const schedule = ambientLifeScheduleRef.current
       if (!schedule) return
-      const now = Date.now()
+      const now = worldClock.wallNow()
       const currentPhase = currentEventPhase()
       const compatible = currentPhase === 'calm' || currentPhase === 'clearing' || currentPhase === 'cold-front' || currentPhase === 'snow'
       const quietEnough = rareEventsRef.current.length === 0
@@ -731,7 +732,7 @@ export function useAliveWorld({
       if (disposed) return
       const schedule = ambientLifeScheduleRef.current
       if (!schedule) return
-      const now = Date.now()
+      const now = worldClock.wallNow()
       const currentPhase = currentEventPhase()
       const compatible = currentPhase !== 'storm'
       const heroActive = rareEventsRef.current.some((event) => isAliveHeroKind(event.kind))
@@ -746,7 +747,7 @@ export function useAliveWorld({
       if (disposed) return
       const schedule = ambientLifeScheduleRef.current
       if (!schedule) return
-      const now = Date.now()
+      const now = worldClock.wallNow()
       const quietEnough = rareEventsRef.current.length === 0
       const safeGround = sceneRef.current !== 'ember'
       const emitted = document.visibilityState === 'visible' && quietEnough && safeGround && emitAmbientLifeEvent('lantern')
@@ -760,33 +761,33 @@ export function useAliveWorld({
 
 
     const scheduleMicro = (first = false) => {
-      window.clearTimeout(microTimer)
+      worldClock.clearTimeout(microTimer)
       const delay = first ? between(12, 26) * SECOND : between(38, 92) * SECOND
-      microTimer = window.setTimeout(runMicroEvent, delay)
+      microTimer = worldClock.setTimeout(runMicroEvent, delay)
     }
 
     const scheduleDistantStorm = (retry = false) => {
-      window.clearTimeout(distantStormTimer)
+      worldClock.clearTimeout(distantStormTimer)
       const delay = retry ? between(3, 7) * MINUTE : between(20, 45) * MINUTE
-      distantStormTimer = window.setTimeout(runDistantStorm, delay)
+      distantStormTimer = worldClock.setTimeout(runDistantStorm, delay)
     }
 
     const scheduleImpossibleStar = (retry = false) => {
-      window.clearTimeout(impossibleStarTimer)
+      worldClock.clearTimeout(impossibleStarTimer)
       const delay = retry ? between(3, 7) * MINUTE : between(15, 35) * MINUTE
-      impossibleStarTimer = window.setTimeout(runImpossibleStar, delay)
+      impossibleStarTimer = worldClock.setTimeout(runImpossibleStar, delay)
     }
 
     const scheduleOwl = (retry = false) => {
-      window.clearTimeout(owlTimer)
+      worldClock.clearTimeout(owlTimer)
       const delay = retry ? between(5, 11) * MINUTE : between(45, 90) * MINUTE
-      owlTimer = window.setTimeout(runOwl, delay)
+      owlTimer = worldClock.setTimeout(runOwl, delay)
     }
 
     const scheduleFogAfterRain = () => {
-      window.clearTimeout(fogTimer)
+      worldClock.clearTimeout(fogTimer)
       if (Math.random() >= 0.64 || pitchWorld.wetness < 0.16) return
-      fogTimer = window.setTimeout(() => {
+      fogTimer = worldClock.setTimeout(() => {
         if (disposed) return
         if (autonomousRef.current && (phaseRef.current === 'clearing' || phaseRef.current === 'calm') && pitchWorld.wetness >= 0.10) {
           emitRareEvent('ground-fog')
@@ -839,18 +840,18 @@ export function useAliveWorld({
     }
 
     const scheduleCurrentPhaseEnd = () => {
-      window.clearTimeout(phaseTimer)
+      worldClock.clearTimeout(phaseTimer)
       const current = timelineRef.current
       if (!current) return
-      const delay = Math.max(0, current.phaseEndsAt - Date.now())
-      phaseTimer = window.setTimeout(syncTimelineToNow, delay)
+      const delay = Math.max(0, current.phaseEndsAt - worldClock.wallNow())
+      phaseTimer = worldClock.setTimeout(syncTimelineToNow, delay)
     }
 
     function syncTimelineToNow() {
       if (disposed) return
       const current = timelineRef.current
       if (!current) return
-      const resolved = resolveTimelineToNow(current, Date.now())
+      const resolved = resolveTimelineToNow(current, worldClock.wallNow())
       const changed = resolved.phase !== current.phase
         || resolved.phaseEndsAt !== current.phaseEndsAt
         || resolved.nextPhase !== current.nextPhase
@@ -874,7 +875,7 @@ export function useAliveWorld({
         return
       }
 
-      window.clearTimeout(microEndTimer)
+      worldClock.clearTimeout(microEndTimer)
       // A new micro-event closes the previous transient cleanly rather than
       // allowing a long firefly/halo timer to be cancelled and left stuck on.
       setMoonHalo(false)
@@ -908,11 +909,11 @@ export function useAliveWorld({
 
       if (roll < 0.20 && moonVisibleForEvents()) {
         setMoonHalo(true)
-        microEndTimer = window.setTimeout(() => setMoonHalo(false), between(24, 48) * SECOND)
+        microEndTimer = worldClock.setTimeout(() => setMoonHalo(false), between(24, 48) * SECOND)
       } else if (roll < 0.37 && canHostFireflies()) {
         setEventFireflies(true)
         setFireflyMultiplier(between(1.55, 2.25))
-        microEndTimer = window.setTimeout(() => {
+        microEndTimer = worldClock.setTimeout(() => {
           setFireflyMultiplier(1)
           setEventFireflies(false)
         }, between(70, 180) * SECOND)
@@ -993,21 +994,21 @@ export function useAliveWorld({
     }
 
     const scheduleHeroTimers = () => {
-      window.clearTimeout(auroraTimer)
-      window.clearTimeout(greatMeteorTimer)
-      window.clearTimeout(supernovaTimer)
+      worldClock.clearTimeout(auroraTimer)
+      worldClock.clearTimeout(greatMeteorTimer)
+      worldClock.clearTimeout(supernovaTimer)
       const schedule = heroScheduleRef.current
       if (!schedule) return
-      auroraTimer = window.setTimeout(() => runHeroEvent('aurora'), Math.max(0, schedule.auroraNextAt - Date.now()))
-      greatMeteorTimer = window.setTimeout(() => runHeroEvent('great-meteor'), Math.max(0, schedule.greatMeteorNextAt - Date.now()))
-      supernovaTimer = window.setTimeout(() => runHeroEvent('supernova'), Math.max(0, schedule.supernovaNextAt - Date.now()))
+      auroraTimer = worldClock.setTimeout(() => runHeroEvent('aurora'), Math.max(0, schedule.auroraNextAt - worldClock.wallNow()))
+      greatMeteorTimer = worldClock.setTimeout(() => runHeroEvent('great-meteor'), Math.max(0, schedule.greatMeteorNextAt - worldClock.wallNow()))
+      supernovaTimer = worldClock.setTimeout(() => runHeroEvent('supernova'), Math.max(0, schedule.supernovaNextAt - worldClock.wallNow()))
     }
 
     function runHeroEvent(kind: 'aurora' | 'great-meteor' | 'supernova') {
       if (disposed) return
       const schedule = heroScheduleRef.current
       if (!schedule) return
-      const now = Date.now()
+      const now = worldClock.wallNow()
 
       // A backgrounded tab does not bank a hero event for later. The world keeps
       // living; if nobody saw that scheduled sighting, it simply becomes a missed one.
@@ -1030,7 +1031,7 @@ export function useAliveWorld({
       scheduleHeroTimers()
     }
 
-    const now = Date.now()
+    const now = worldClock.wallNow()
     const savedTimeline = readTimeline()
     const timeline = savedTimeline
       ? resolveTimelineToNow(savedTimeline, now)
@@ -1065,12 +1066,12 @@ export function useAliveWorld({
       syncTimelineToNow()
       const currentHeroSchedule = heroScheduleRef.current
       if (currentHeroSchedule) {
-        heroScheduleRef.current = resolveHeroScheduleToNow(currentHeroSchedule, Date.now())
+        heroScheduleRef.current = resolveHeroScheduleToNow(currentHeroSchedule, worldClock.wallNow())
         scheduleHeroTimers()
       }
       const currentAmbientLifeSchedule = ambientLifeScheduleRef.current
       if (currentAmbientLifeSchedule) {
-        ambientLifeScheduleRef.current = resolveAmbientLifeScheduleToNow(currentAmbientLifeSchedule, Date.now())
+        ambientLifeScheduleRef.current = resolveAmbientLifeScheduleToNow(currentAmbientLifeSchedule, worldClock.wallNow())
         scheduleAmbientLifeTimers()
       }
     }
@@ -1079,20 +1080,20 @@ export function useAliveWorld({
 
     return () => {
       disposed = true
-      window.clearTimeout(phaseTimer)
-      window.clearTimeout(microTimer)
-      window.clearTimeout(microEndTimer)
-      window.clearTimeout(auroraTimer)
-      window.clearTimeout(greatMeteorTimer)
-      window.clearTimeout(supernovaTimer)
-      window.clearTimeout(distantStormTimer)
-      window.clearTimeout(impossibleStarTimer)
-      window.clearTimeout(owlTimer)
-      window.clearTimeout(fogTimer)
-      window.clearTimeout(airplaneTimer)
-      window.clearTimeout(trainTimer)
-      window.clearTimeout(lanternTimer)
-      window.clearTimeout(ambientExitTimer)
+      worldClock.clearTimeout(phaseTimer)
+      worldClock.clearTimeout(microTimer)
+      worldClock.clearTimeout(microEndTimer)
+      worldClock.clearTimeout(auroraTimer)
+      worldClock.clearTimeout(greatMeteorTimer)
+      worldClock.clearTimeout(supernovaTimer)
+      worldClock.clearTimeout(distantStormTimer)
+      worldClock.clearTimeout(impossibleStarTimer)
+      worldClock.clearTimeout(owlTimer)
+      worldClock.clearTimeout(fogTimer)
+      worldClock.clearTimeout(airplaneTimer)
+      worldClock.clearTimeout(trainTimer)
+      worldClock.clearTimeout(lanternTimer)
+      worldClock.clearTimeout(ambientExitTimer)
       window.removeEventListener('pageshow', syncAfterVisibilityChange)
       document.removeEventListener('visibilitychange', syncAfterVisibilityChange)
       aliveLayersRef.current = EMPTY_ALIVE_LAYERS

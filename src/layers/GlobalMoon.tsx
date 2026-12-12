@@ -1,3 +1,4 @@
+import { worldClock } from '../world/worldClock'
 function buildMoonLitPath(phase: number) {
   const cx = 100
   const cy = 100
@@ -30,7 +31,7 @@ function buildMoonLitPath(phase: number) {
 }
 
 export function GlobalMoon({ visible, halo = false }: { visible: boolean; halo?: boolean }) {
-  const now = new Date()
+  const now = worldClock.wallDate()
   const synodic = 29.53058867
   const knownNewMoon = Date.UTC(2000, 0, 6, 18, 14)
   const days = (now.getTime() - knownNewMoon) / 86400000

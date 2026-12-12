@@ -14,6 +14,7 @@ import {
   surfaceYAt,
   worldIndexAt,
 } from '../world/worldState'
+import { realClock, worldClock } from '../world/worldClock'
 
 type StormDensityLayerKind = 'upper' | 'main'
 
@@ -257,7 +258,7 @@ export function StormLayer({
       if (current) {
         current.deepGain.gain.setTargetAtTime(0, current.ctx.currentTime, 1.8)
         current.textureGain.gain.setTargetAtTime(0, current.ctx.currentTime, 1.4)
-        window.setTimeout(() => {
+        realClock.setTimeout(() => {
           try { current.deepSource.stop() } catch { /* already stopped */ }
           try { current.textureSource.stop() } catch { /* already stopped */ }
           try { current.deepSource.disconnect() } catch { /* harmless */ }
@@ -329,7 +330,7 @@ export function StormLayer({
     return () => {
       deepGain.gain.setTargetAtTime(0, audioCtx.currentTime, 1.4)
       textureGain.gain.setTargetAtTime(0, audioCtx.currentTime, 1.2)
-      window.setTimeout(() => {
+      realClock.setTimeout(() => {
         try { deepSource.stop() } catch { /* already stopped */ }
         try { textureSource.stop() } catch { /* already stopped */ }
         try { deepSource.disconnect() } catch { /* harmless */ }
@@ -379,26 +380,26 @@ export function StormLayer({
       : null
     let raf = 0
     let idleTimer = 0
-    let last = performance.now()
+    let last = worldClock.now()
     let lastCloudFrame = 0
     let stormMix = activeRef.current ? 1 : 0
     let wasActive = activeRef.current
-    const initialPhaseTime = performance.now()
+    const initialPhaseTime = worldClock.now()
     let activationTime = activeRef.current ? initialPhaseTime - 70000 : initialPhaseTime
     let deactivationTime = activeRef.current ? Number.NEGATIVE_INFINITY : initialPhaseTime
     let gust = 0
     let gustTarget = 0
-    let nextGust = performance.now() + 3600
-    let nextStrike = performance.now() + 5200 + Math.random() * 7600
+    let nextGust = worldClock.now() + 3600
+    let nextStrike = worldClock.now() + 5200 + Math.random() * 7600
     let forcedGroundStrikeDone = false
     let queuedStrikeBurst = 0
-    let nextDistantThunder = performance.now() + 6200 + Math.random() * 6200
+    let nextDistantThunder = worldClock.now() + 6200 + Math.random() * 6200
     let flashStarted = -1
     let flashPower = 0
     let depthRevealStarted = -1
     let depthRevealPower = 0
     let forcedVisualUntil = -1
-    let nextNaturalDepthReveal = performance.now() + between(42_000, 88_000)
+    let nextNaturalDepthReveal = worldClock.now() + between(42_000, 88_000)
     let lastDepthRevealEventId = depthRevealEventIdRef.current
     let boltUntil = -1
     let boltPaths: BoltPath[] = []
@@ -459,7 +460,7 @@ export function StormLayer({
         try { gain.disconnect() } catch { /* harmless */ }
       }
       source.start(startTime)
-      lastThunderPlayedAt = performance.now()
+      lastThunderPlayedAt = worldClock.now()
     }
 
     const thunder = (strength: number) => {
@@ -495,7 +496,7 @@ export function StormLayer({
 
     const distantThunder = (ambientOnly = false, strikeStrength?: number) => {
       if (!soundOnRef.current) return
-      if (ambientOnly && performance.now() - lastThunderPlayedAt < 11_500) return
+      if (ambientOnly && worldClock.now() - lastThunderPlayedAt < 11_500) return
 
       const audioCtx = getPitchAudio()
       if (!audioCtx) return
@@ -740,7 +741,7 @@ export function StormLayer({
         stormSignal.flash = 0
         pitchWorld.cloudCover += (0.12 - pitchWorld.cloudCover) * 0.18
         cancelSceneFrame(raf)
-        idleTimer = window.setTimeout(() => {
+        idleTimer = worldClock.setTimeout(() => {
           raf = requestSceneFrame(draw)
         }, 180)
         return
@@ -897,7 +898,7 @@ export function StormLayer({
       // is hidden. Never resume the literal last lightning frame when returning.
       resetTransientStormFrame()
       if (document.visibilityState === 'visible') {
-        const now = performance.now()
+        const now = worldClock.now()
         last = now
         lastCloudFrame = now
         nextStrike = now + 5200 + Math.random() * 7600
@@ -913,7 +914,7 @@ export function StormLayer({
 
     return () => {
       cancelSceneFrame(raf)
-      window.clearTimeout(idleTimer)
+      worldClock.clearTimeout(idleTimer)
       window.removeEventListener('resize', resize)
       surface.dispose()
       document.removeEventListener('visibilitychange', syncStormVisibility)

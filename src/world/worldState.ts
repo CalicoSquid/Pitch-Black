@@ -1,3 +1,4 @@
+import { worldClock } from '../world/worldClock'
 export type StormSignal = {
   mix: number
   wind: number
@@ -104,7 +105,7 @@ function loadWorld() {
       // water drains/sublimates more slowly while the coherent surface recedes.
       const savedAt = Math.max(0, Number(saved.savedAt) || 0)
       if (savedAt > 0) {
-        const elapsedSeconds = Math.max(0, Math.min(7 * 24 * 3600, (Date.now() - savedAt) / 1000))
+        const elapsedSeconds = Math.max(0, Math.min(7 * 24 * 3600, (worldClock.wallNow() - savedAt) / 1000))
         if (elapsedSeconds > 0) {
           let meanIce = 0
           for (let i = 0; i < pitchWorld.ice.length; i++) meanIce += pitchWorld.ice[i]
@@ -138,7 +139,7 @@ export function saveWorld() {
       wetness: pitchWorld.wetness,
       waterLevel: pitchWorld.waterLevel,
       cloudCover: pitchWorld.cloudCover,
-      savedAt: Date.now(),
+      savedAt: worldClock.wallNow(),
     }))
   } catch {
     // Storage can be unavailable in private/restricted browser contexts.

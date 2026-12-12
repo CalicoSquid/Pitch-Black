@@ -16,6 +16,7 @@ import {
   type SunriseRuntime,
   type SunriseSettings,
 } from './sunriseLogic'
+import { worldClock } from '../world/worldClock'
 
 const SUNRISE_SETUP_STORAGE_KEY = 'this-quiet-world-sunrise-setup-v1'
 const PREVIEW_DURATION_MS = 24_000
@@ -89,7 +90,7 @@ export function useSunriseAlarm({
   const [settings, setSettings] = useState<SunriseSettings>(readSetupPreferences)
   const [runtime, setRuntime] = useState<SunriseRuntime>(IDLE_SUNRISE_RUNTIME)
   const [setupOpen, setSetupOpen] = useState(initialSetupOpen)
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(() => worldClock.wallNow())
   const [audioStatus, setAudioStatus] = useState<SunriseAudioStatus>('idle')
   const [armAudioReady, setArmAudioReady] = useState(false)
   const [previewStartedAt, setPreviewStartedAt] = useState<number | null>(null)
@@ -120,7 +121,7 @@ export function useSunriseAlarm({
 
   const clearReleaseTimer = useCallback(() => {
     if (releaseTimerRef.current === null) return
-    window.clearTimeout(releaseTimerRef.current)
+    worldClock.clearTimeout(releaseTimerRef.current)
     releaseTimerRef.current = null
   }, [])
 
@@ -151,10 +152,10 @@ export function useSunriseAlarm({
   useEffect(() => {
     if (!active && !previewActive && !setupOpen) return
     let timer = 0
-    const tick = () => setNow(Date.now())
+    const tick = () => setNow(worldClock.wallNow())
     tick()
-    timer = window.setInterval(tick, previewActive ? 100 : active ? 1_000 : 30_000)
-    return () => window.clearInterval(timer)
+    timer = worldClock.setInterval(tick, previewActive ? 100 : active ? 1_000 : 30_000)
+    return () => worldClock.clearInterval(timer)
   }, [active, previewActive, setupOpen])
 
   useEffect(() => {
@@ -180,8 +181,8 @@ export function useSunriseAlarm({
     // Release the external audio graph and wake-lock ownership at the lifecycle boundary.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void releaseAlarmResources(runtime.lifecycle === 'finished' ? 0.8 : 0.25)
-    const reset = window.setTimeout(() => setRuntime(IDLE_SUNRISE_RUNTIME), 1_500)
-    return () => window.clearTimeout(reset)
+    const reset = worldClock.setTimeout(() => setRuntime(IDLE_SUNRISE_RUNTIME), 1_500)
+    return () => worldClock.clearTimeout(reset)
   }, [releaseAlarmResources, runtime.lifecycle, setNightAudioMix])
 
   useEffect(() => {
@@ -213,7 +214,7 @@ export function useSunriseAlarm({
     const syncVisibility = () => {
       const current = runtimeRef.current
       if (document.visibilityState !== 'visible' || !isRuntimeActive(current)) return
-      setNow(Date.now())
+      setNow(worldClock.wallNow())
       if (current.plan && current.plan.wakeVolume > 0.001) {
         const audio = getAudio()
         void audio.prepare().then((ready) => {
@@ -307,30 +308,30 @@ export function useSunriseAlarm({
 
   useEffect(() => {
     if (previewStartedAt === null || settings.wakeVolume <= 0.001) return
-    const timer = window.setTimeout(() => {
+    const timer = worldClock.setTimeout(() => {
       if (previewChimedRef.current) return
       previewChimedRef.current = true
       void getAudio().previewChime(settings.wakeVolume)
-    }, Math.max(0, previewStartedAt + PREVIEW_DURATION_MS * 0.78 - Date.now()))
-    return () => window.clearTimeout(timer)
+    }, Math.max(0, previewStartedAt + PREVIEW_DURATION_MS * 0.78 - worldClock.wallNow()))
+    return () => worldClock.clearTimeout(timer)
   }, [getAudio, previewStartedAt, settings.wakeVolume])
 
   useEffect(() => {
     if (previewStartedAt === null) return
-    const timer = window.setTimeout(() => {
-      const now = Date.now()
+    const timer = worldClock.setTimeout(() => {
+      const now = worldClock.wallNow()
       setNow(now)
       setPreviewStartedAt(null)
       setPreviewExit({ startedAt: now, fromFraction: 1 })
       previewChimedRef.current = false
       audioRef.current?.soften(PREVIEW_EXIT_FADE_MS / 1000)
-    }, Math.max(0, previewStartedAt + PREVIEW_DURATION_MS - Date.now()))
-    return () => window.clearTimeout(timer)
+    }, Math.max(0, previewStartedAt + PREVIEW_DURATION_MS - worldClock.wallNow()))
+    return () => worldClock.clearTimeout(timer)
   }, [previewStartedAt])
 
   useEffect(() => {
     if (previewExit === null) return
-    const timer = window.setTimeout(() => {
+    const timer = worldClock.setTimeout(() => {
       setPreviewExit(null)
       setNightAudioMix(1)
       const audio = audioRef.current
@@ -341,8 +342,8 @@ export function useSunriseAlarm({
         void audio.release(0.5)
         setAudioStatus('idle')
       }
-    }, Math.max(0, previewExit.startedAt + PREVIEW_EXIT_FADE_MS - Date.now()))
-    return () => window.clearTimeout(timer)
+    }, Math.max(0, previewExit.startedAt + PREVIEW_EXIT_FADE_MS - worldClock.wallNow()))
+    return () => worldClock.clearTimeout(timer)
   }, [clearReleaseTimer, previewExit, setNightAudioMix])
 
   const updateSettings = useCallback(<K extends keyof SunriseSettings>(key: K, value: SunriseSettings[K]) => {
@@ -351,7 +352,7 @@ export function useSunriseAlarm({
 
   const arm = useCallback(async () => {
     if (arming || previewStartedRef.current !== null || previewExitRef.current !== null) return false
-    const armedAt = Date.now()
+    const armedAt = worldClock.wallNow()
     const plan = createSunrisePlan(settings, armedAt, armedAt)
     if (!plan) return false
     const actionGeneration = ++actionGenerationRef.current
@@ -392,10 +393,10 @@ export function useSunriseAlarm({
     // until late dawn so arming an overnight alarm does not pin its PCM in RAM.
     if (audioReady && plan.wakeVolume > 0.001) void audio.preloadMorningAsset()
     const initial = makeArmedRuntime(plan)
-    const phase = phaseForPlan(plan, Date.now())
+    const phase = phaseForPlan(plan, worldClock.wallNow())
     setRuntime(phase === 'expired' ? { ...IDLE_SUNRISE_RUNTIME, lifecycle: 'finished' } : { ...initial, lifecycle: phase })
     setSetupOpen(false)
-    lastObservedAtRef.current = Date.now()
+    lastObservedAtRef.current = worldClock.wallNow()
     return true
   }, [arming, clearReleaseTimer, getAudio, releaseAlarmWakeLock, requestAlarmWakeLock, setNightAudioMix, settings])
 
@@ -408,7 +409,7 @@ export function useSunriseAlarm({
       void releaseAlarmResources(0.2)
       return
     }
-    const nowMs = Date.now()
+    const nowMs = worldClock.wallNow()
     setNow(nowMs)
     if (runtimeVisualFraction(current, nowMs) > 0.01) {
       setRuntime(makeFinishingRuntime(current, nowMs, 'cancelled', SUNRISE_CANCEL_FADE_MS))
@@ -423,7 +424,7 @@ export function useSunriseAlarm({
     setArming(false)
     setSetupOpen(true)
     const current = runtimeRef.current
-    const nowMs = Date.now()
+    const nowMs = worldClock.wallNow()
     setNow(nowMs)
 
     // Editing during visible dawn/morning is still a cancellation, but retain the
@@ -450,7 +451,7 @@ export function useSunriseAlarm({
   const finish = useCallback(() => {
     const current = runtimeRef.current
     if (!isRuntimeActive(current)) return
-    const nowMs = Date.now()
+    const nowMs = worldClock.wallNow()
     setNow(nowMs)
     audioRef.current?.soften(SUNRISE_FINISH_FADE_MS / 1000)
     setRuntime(makeFinishingRuntime(current, nowMs, 'finished', SUNRISE_FINISH_FADE_MS))
@@ -459,7 +460,7 @@ export function useSunriseAlarm({
   const snooze = useCallback(() => {
     const current = runtimeRef.current
     if (!current.plan || current.lifecycle !== 'holding') return
-    const nowMs = Date.now()
+    const nowMs = worldClock.wallNow()
     setNow(nowMs)
     setRuntime(makeSnoozedRuntime(current, nowMs))
     audioRef.current?.soften(2.5)
@@ -471,7 +472,7 @@ export function useSunriseAlarm({
     const audio = getAudio()
     const played = await audio.soundCheck(settings.wakeVolume)
     if (!active && !previewActive) {
-      releaseTimerRef.current = window.setTimeout(() => {
+      releaseTimerRef.current = worldClock.setTimeout(() => {
         if (isRuntimeActive(runtimeRef.current) || previewStartedRef.current !== null || previewExitRef.current !== null) return
         const controller = audioRef.current
         audioRef.current = null
@@ -494,7 +495,7 @@ export function useSunriseAlarm({
       setArmAudioReady(ready)
       if (ready) void audio.preloadMorningAsset()
     }
-    const startedAt = Date.now()
+    const startedAt = worldClock.wallNow()
     setNow(startedAt)
     setPreviewStartedAt(startedAt)
     previewChimedRef.current = false
@@ -505,7 +506,7 @@ export function useSunriseAlarm({
     actionGenerationRef.current += 1
     const startedAt = previewStartedRef.current
     if (startedAt === null) return
-    const nowMs = Date.now()
+    const nowMs = worldClock.wallNow()
     const fromFraction = previewRiseFraction(startedAt, nowMs)
     setNow(nowMs)
     setPreviewStartedAt(null)

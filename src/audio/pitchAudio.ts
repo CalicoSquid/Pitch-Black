@@ -1,3 +1,4 @@
+import { realClock } from '../world/worldClock'
 type PitchAudioContext = AudioContext
 
 let pitchAudioContext: PitchAudioContext | null = null
@@ -26,9 +27,9 @@ function signalPitchAudioReady(audioCtx: AudioContext) {
   // when the AudioContext resumes.
   const outputGain = pitchAudioOutputGain
   const generation = audioGeneration
-  window.clearTimeout(readyTimer)
+  realClock.clearTimeout(readyTimer)
   if (outputGain) {
-    readyTimer = window.setTimeout(() => {
+    readyTimer = realClock.setTimeout(() => {
       readyTimer = 0
       if (generation !== audioGeneration || pitchAudioNeedsReadySignal || document.visibilityState !== 'visible') return
       if (pitchAudioContext !== audioCtx || audioCtx.state !== 'running') return
@@ -103,7 +104,7 @@ function observePitchAudioState(audioCtx: AudioContext) {
     // Treat every non-running state as a fresh readiness boundary so persistent
     // ambience is rebuilt exactly once when the context genuinely runs again.
     pitchAudioNeedsReadySignal = true
-    window.clearTimeout(readyTimer)
+    realClock.clearTimeout(readyTimer)
     readyTimer = 0
     if (pitchAudioOutputGain && audioCtx.state !== 'closed') {
       try {
@@ -172,7 +173,7 @@ export function unlockPitchAudio() {
 
 export function suspendPitchAudio() {
   audioGeneration += 1
-  window.clearTimeout(readyTimer)
+  realClock.clearTimeout(readyTimer)
   readyTimer = 0
   const audioCtx = pitchAudioContext
   pitchAudioNeedsReadySignal = true

@@ -36,6 +36,7 @@ import { SleepTimerDialog } from './ui/SleepTimerDialog'
 import { SunriseDialog, SunriseWakeActions } from './sunrise/SunriseDialog'
 import { SunriseLayer } from './sunrise/SunriseLayer'
 import { useSunriseAlarm } from './sunrise/useSunriseAlarm'
+import { realClock, worldClock } from './world/worldClock'
 
 type WakeLockSentinelLike = {
   release: () => Promise<void>
@@ -157,7 +158,7 @@ function formatSleepRemaining(milliseconds: number) {
   return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`
 }
 
-function formatUtilityWakeTime(timestamp: number, now = Date.now()) {
+function formatUtilityWakeTime(timestamp: number, now = worldClock.wallNow()) {
   const wake = new Date(timestamp)
   const today = new Date(now)
   const tomorrow = new Date(now)
@@ -263,14 +264,14 @@ function App() {
     let stopTimer = 0
     const beginCycle = () => {
       setTestSnowActive(true)
-      window.clearTimeout(stopTimer)
-      stopTimer = window.setTimeout(() => setTestSnowActive(false), 14_000)
+      worldClock.clearTimeout(stopTimer)
+      stopTimer = worldClock.setTimeout(() => setTestSnowActive(false), 14_000)
     }
     beginCycle()
-    const cycleTimer = window.setInterval(beginCycle, 110_000)
+    const cycleTimer = worldClock.setInterval(beginCycle, 110_000)
     return () => {
-      window.clearTimeout(stopTimer)
-      window.clearInterval(cycleTimer)
+      worldClock.clearTimeout(stopTimer)
+      worldClock.clearInterval(cycleTimer)
     }
   }, [testMode])
 
@@ -291,15 +292,15 @@ function App() {
             : testMode === 'lantern'
               ? 138_000
               : 30_000
-    const timer = window.setInterval(() => setTestEventId((id) => id + 1), interval)
-    return () => window.clearInterval(timer)
+    const timer = worldClock.setInterval(() => setTestEventId((id) => id + 1), interval)
+    return () => worldClock.clearInterval(timer)
   }, [testMode])
 
 
   useEffect(() => {
     if (testMode !== 'lantern' || lanternTest.reaction !== 'owl') return
-    const timer = window.setTimeout(() => setTestLanternOwlId(testEventId + 90_000), 31_000)
-    return () => window.clearTimeout(timer)
+    const timer = worldClock.setTimeout(() => setTestLanternOwlId(testEventId + 90_000), 31_000)
+    return () => worldClock.clearTimeout(timer)
   }, [lanternTest.reaction, testEventId, testMode])
 
   const testLanternOwlId = completedLanternOwlId === testEventId + 90_000 && lanternTest.reaction === 'owl'
@@ -341,7 +342,7 @@ function App() {
   }, [showUtilities])
 
   useEffect(() => {
-    const id = window.setInterval(saveWorld, 15000)
+    const id = worldClock.setInterval(saveWorld, 15000)
     const persist = () => saveWorld()
     const persistWhenHidden = () => {
       if (document.visibilityState === 'hidden') saveWorld()
@@ -350,7 +351,7 @@ function App() {
     window.addEventListener('pagehide', persist)
     document.addEventListener('visibilitychange', persistWhenHidden)
     return () => {
-      window.clearInterval(id)
+      worldClock.clearInterval(id)
       window.removeEventListener('pagehide', persist)
       document.removeEventListener('visibilitychange', persistWhenHidden)
       saveWorld()
@@ -385,7 +386,7 @@ function App() {
     setSoundOn((value) => {
       const next = !value
       if (next) {
-        const remaining = sleepTimerEndAt === null ? null : sleepTimerEndAt - Date.now()
+        const remaining = sleepTimerEndAt === null ? null : sleepTimerEndAt - worldClock.wallNow()
         if (remaining !== null && remaining > 0 && remaining <= SLEEP_FADE_MS) {
           fadePitchAudioToSilence(remaining / 1000)
         } else {
@@ -514,7 +515,7 @@ function App() {
     if (soundOn) unlockPitchAudio()
     restorePitchAudioFade()
     const duration = minutes * 60_000
-    setSleepTimerEndAt(Date.now() + duration)
+    setSleepTimerEndAt(worldClock.wallNow() + duration)
     setSleepTimerMinutes(minutes)
     setSleepTimerRemaining(duration)
   }
@@ -536,7 +537,7 @@ function App() {
     }
 
     const schedule = () => {
-      const remaining = finishAt - Date.now()
+      const remaining = finishAt - worldClock.wallNow()
       setSleepTimerRemaining(Math.max(0, remaining))
 
       if (remaining <= 0) {
@@ -547,15 +548,15 @@ function App() {
       if (remaining <= SLEEP_FADE_MS) {
         fadePitchAudioToSilence(remaining / 1000)
       } else {
-        fadeTimeout = window.setTimeout(() => {
-          const fadeRemaining = Math.max(0.05, (finishAt - Date.now()) / 1000)
+        fadeTimeout = worldClock.setTimeout(() => {
+          const fadeRemaining = Math.max(0.05, (finishAt - worldClock.wallNow()) / 1000)
           fadePitchAudioToSilence(Math.min(SLEEP_FADE_MS / 1000, fadeRemaining))
         }, remaining - SLEEP_FADE_MS)
       }
 
-      finishTimeout = window.setTimeout(finishTimer, remaining)
-      remainingInterval = window.setInterval(() => {
-        const nextRemaining = finishAt - Date.now()
+      finishTimeout = worldClock.setTimeout(finishTimer, remaining)
+      remainingInterval = worldClock.setInterval(() => {
+        const nextRemaining = finishAt - worldClock.wallNow()
         setSleepTimerRemaining(Math.max(0, nextRemaining))
       }, 15_000)
     }
@@ -563,9 +564,9 @@ function App() {
     schedule()
 
     return () => {
-      window.clearTimeout(fadeTimeout)
-      window.clearTimeout(finishTimeout)
-      window.clearInterval(remainingInterval)
+      worldClock.clearTimeout(fadeTimeout)
+      worldClock.clearTimeout(finishTimeout)
+      worldClock.clearInterval(remainingInterval)
     }
   }, [sleepTimerEndAt])
 
@@ -677,8 +678,8 @@ function App() {
   }
   useEffect(() => {
     if (sunrise.runtime.lifecycle !== 'snoozed') return
-    const timeout = window.setTimeout(() => setSnoozeConfirmationVisible(false), 1800)
-    return () => window.clearTimeout(timeout)
+    const timeout = worldClock.setTimeout(() => setSnoozeConfirmationVisible(false), 1800)
+    return () => worldClock.clearTimeout(timeout)
   }, [sunrise.runtime.lifecycle])
 
 
@@ -759,7 +760,7 @@ function App() {
   const handleWorldPointerUp = (event: React.PointerEvent<HTMLElement>) => {
     if (event.pointerType === 'mouse' || !isWorldSurfaceTarget(event.target)) return
 
-    const now = performance.now()
+    const now = realClock.now()
     const previous = lastWorldTapRef.current
     lastWorldTapRef.current = { at: now, x: event.clientX, y: event.clientY }
     if (!previous) return

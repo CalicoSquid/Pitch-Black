@@ -2,6 +2,7 @@ import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../ren
 import { useEffect, useRef } from 'react'
 import { fireflySignal } from '../world/fireflySignal'
 import { pitchWorld, snowSurfaceYAtIndex, worldIndexAt } from '../world/worldState'
+import { worldClock } from '../world/worldClock'
 
 type Firefly = {
   id: number
@@ -91,7 +92,7 @@ export function FirefliesLayer({ active, visible, abundance = 1 }: { active: boo
     const surface = createCanvasSurface(canvas, ctx, 1.25)
     let raf = 0
     let idleTimer = 0
-    let last = performance.now()
+    let last = worldClock.now()
     let wasActive = activeRef.current
     let lastAbundance = abundanceRef.current
     let targetPopulation = wasActive ? populationForWidth(width, lastAbundance) : 0
@@ -444,7 +445,7 @@ export function FirefliesLayer({ active, visible, abundance = 1 }: { active: boo
           canvasCleared = true
         }
         cancelSceneFrame(raf)
-        idleTimer = window.setTimeout(() => {
+        idleTimer = worldClock.setTimeout(() => {
           raf = requestSceneFrame(draw)
         }, 220)
         return
@@ -501,7 +502,7 @@ export function FirefliesLayer({ active, visible, abundance = 1 }: { active: boo
       fireflySignal.count = 0
       fireflySignal.extinguishRequests.fill(0)
       cancelSceneFrame(raf)
-      window.clearTimeout(idleTimer)
+      worldClock.clearTimeout(idleTimer)
       window.removeEventListener('resize', resize)
       surface.dispose()
     }

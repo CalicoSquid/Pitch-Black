@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
+import { linkWorldClock } from './support/link-world-clock.mjs'
 
 async function loadSunriseAudio(tag) {
   const source = await readFile(new URL('../src/sunrise/sunriseAudio.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
   })
-  return { source, module: await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}#${tag}`) }
+  return { source, module: await import(`data:text/javascript;base64,${Buffer.from(linkWorldClock(outputText)).toString('base64')}#${tag}`) }
 }
 
 function audioParam(value = 0) {

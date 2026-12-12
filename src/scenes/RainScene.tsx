@@ -13,6 +13,7 @@ import {
   surfaceYAt,
   worldBaseY,
 } from '../world/worldState'
+import { realClock, worldClock } from '../world/worldClock'
 
 type RainDrop = {
   x: number
@@ -147,7 +148,7 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
         gain.gain.setValueAtTime(gain.gain.value, now)
         gain.gain.linearRampToValueAtTime(0, now + 0.95)
       }
-      window.setTimeout(() => {
+      realClock.setTimeout(() => {
         try { current.steadySource.stop() } catch { /* already stopped */ }
         try { current.heavySource.stop() } catch { /* already stopped */ }
         try { current.steadySource.disconnect() } catch { /* harmless */ }
@@ -183,13 +184,13 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
     let lastHeavyTargetGain = Number.NaN
     let intensity = audioTest === 'heavy' ? 0.98 : audioTest === 'steady' ? 0.50 : 0.72
     let targetIntensity = intensity
-    let nextWeatherShift = performance.now() + 12000
-    let curtainStart = performance.now() + 2200 + Math.random() * 3200
+    let nextWeatherShift = worldClock.now() + 12000
+    let curtainStart = worldClock.now() + 2200 + Math.random() * 3200
     let curtainDuration = 28000 + Math.random() * 17000
     let curtainDirection = Math.random() < 0.5 ? -1 : 1
     let curtainHalfWidth = 0.32 + Math.random() * 0.12
     let curtainStrength = 0.10 + Math.random() * 0.09
-    let gustStart = performance.now() + 9000 + Math.random() * 12000
+    let gustStart = worldClock.now() + 9000 + Math.random() * 12000
     let gustDuration = 3000 + Math.random() * 5000
     let gustDirection = Math.random() < 0.5 ? -1 : 1
     let gustStrength = 0.18 + Math.random() * 0.20
@@ -527,8 +528,8 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
       intensity += (targetIntensity - intensity) * 0.0016
     }
 
-    let lastTime = performance.now()
-    let simTime = performance.now()
+    let lastTime = worldClock.now()
+    let simTime = worldClock.now()
     let weatherMix = activeRef.current ? 1 : 0
     let wasActive = activeRef.current
     let aliveRiseTau = 8_000
@@ -635,7 +636,7 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
           ctx.clearRect(0, 0, width, height)
           idleCleared = true
         }
-        idleTimer = window.setTimeout(() => {
+        idleTimer = worldClock.setTimeout(() => {
           raf = requestSceneFrame(draw)
         }, 200)
         return
@@ -851,7 +852,7 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
 
     return () => {
       cancelSceneFrame(raf)
-      window.clearTimeout(idleTimer)
+      worldClock.clearTimeout(idleTimer)
       window.removeEventListener('resize', resize)
       surface.dispose()
       document.removeEventListener('visibilitychange', syncRainVisibility)

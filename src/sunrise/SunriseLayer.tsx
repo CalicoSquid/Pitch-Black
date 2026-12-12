@@ -2,6 +2,7 @@ import { useEffect, useRef, type CSSProperties } from 'react'
 import type { SunriseLifecycle } from './sunriseLogic'
 import { drawDistantDepth, distantRidgeY } from '../world/distantLandscape'
 import { canvasPixelRatio } from '../rendering/canvasBudget'
+import { worldClock } from '../world/worldClock'
 
 export function SunriseLayer({ level, progress, lifecycle }: {
   level: number; progress: number; lifecycle: SunriseLifecycle | 'preview'
@@ -32,9 +33,9 @@ export function SunriseLayer({ level, progress, lifecycle }: {
       draw()
       window.addEventListener('resize', draw)
     } else if (visible.current) {
-      cleanupTimer = window.setTimeout(() => { canvas.width = 1; canvas.height = 1; visible.current = false }, 1800)
+      cleanupTimer = worldClock.setTimeout(() => { canvas.width = 1; canvas.height = 1; visible.current = false }, 1800)
     }
-    return () => { window.clearTimeout(cleanupTimer); window.removeEventListener('resize', draw) }
+    return () => { worldClock.clearTimeout(cleanupTimer); window.removeEventListener('resize', draw) }
   }, [active, canvasRef, visible])
   return <div ref={hostRef} className={`sunrise-layer sunrise-${lifecycle}`} style={{
     '--sunrise-level': Math.min(1, Math.max(0, level)),

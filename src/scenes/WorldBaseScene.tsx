@@ -11,6 +11,7 @@ import {
   invalidateTerrainRenderCache,
   type TerrainRenderCache,
 } from '../world/worldRendering'
+import { worldClock } from '../world/worldClock'
 
 function clamp01(value: number) {
   return Math.max(0, Math.min(1, value))
@@ -544,7 +545,7 @@ export function WorldBaseScene({ scene }: { scene: Scene }) {
 
     let raf = 0
     let idleTimer = 0
-    let last = performance.now()
+    let last = worldClock.now()
     const minFrameMs = 30
     let light = sceneRef.current === 'snow' ? 1 : 0.82
     let idleCleared = false
@@ -614,7 +615,7 @@ export function WorldBaseScene({ scene }: { scene: Scene }) {
         }
         if (!ambientTrainSignal.active && !ambientLanternSignal.active) {
           cancelSceneFrame(raf)
-          idleTimer = window.setTimeout(() => {
+          idleTimer = worldClock.setTimeout(() => {
             raf = requestSceneFrame(draw)
           }, 220)
         }
@@ -639,7 +640,7 @@ export function WorldBaseScene({ scene }: { scene: Scene }) {
 
     return () => {
       cancelSceneFrame(raf)
-      window.clearTimeout(idleTimer)
+      worldClock.clearTimeout(idleTimer)
       window.removeEventListener('resize', resize)
       surface.dispose()
     }

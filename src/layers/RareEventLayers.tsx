@@ -4,6 +4,7 @@ import { loadPitchAudioAsset, OWL_CALL_FILE } from '../audio/audioAssets'
 import { getPitchAudio, getPitchAudioTransientGeneration, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { standingWaterSurfaceY, surfaceYAt, worldBaseY } from '../world/worldState'
 import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
+import { worldClock } from '../world/worldClock'
 
 export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-storm' | 'ground-fog' | 'impossible-star' | 'owl' | 'owl-army' | 'owl-ufo'
 
@@ -1268,15 +1269,15 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
         currentKind = null
         completed = false
         if (boomTimer !== null) {
-          window.clearTimeout(boomTimer)
+          worldClock.clearTimeout(boomTimer)
           boomTimer = null
         }
         if (owlTimer !== null) {
-          window.clearTimeout(owlTimer)
+          worldClock.clearTimeout(owlTimer)
           owlTimer = null
         }
         if (ufoHootTimer !== null) {
-          window.clearTimeout(ufoHootTimer)
+          worldClock.clearTimeout(ufoHootTimer)
           ufoHootTimer = null
         }
         ctx.clearRect(0, 0, width, height)
@@ -1285,9 +1286,9 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
       }
 
       if (requested.id !== currentId || requested.kind !== currentKind) {
-        if (boomTimer !== null) window.clearTimeout(boomTimer)
-        if (owlTimer !== null) window.clearTimeout(owlTimer)
-        if (ufoHootTimer !== null) window.clearTimeout(ufoHootTimer)
+        if (boomTimer !== null) worldClock.clearTimeout(boomTimer)
+        if (owlTimer !== null) worldClock.clearTimeout(owlTimer)
+        if (ufoHootTimer !== null) worldClock.clearTimeout(ufoHootTimer)
         currentId = requested.id
         currentKind = requested.kind
         startedAt = time
@@ -1295,7 +1296,7 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
         lastRenderedAt = 0
         if (requested.kind === 'aurora' && auroraField) auroraField.lastUpdate = -Infinity
         if (requested.kind === 'great-meteor') {
-          boomTimer = window.setTimeout(() => {
+          boomTimer = worldClock.setTimeout(() => {
             playMeteorBoom(soundRef.current)
             boomTimer = null
           }, 12_300)
@@ -1305,7 +1306,7 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
             const owlAudio = getPitchAudio()
             if (owlAudio) void loadPitchAudioAsset(owlAudio, OWL_CALL_FILE).catch(() => undefined)
           }
-          owlTimer = window.setTimeout(() => {
+          owlTimer = worldClock.setTimeout(() => {
             publishAmbientOwlHoot()
             playOwlCall(
               soundRef.current,
@@ -1320,7 +1321,7 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
           }, 5_350)
         }
         if (requested.kind === 'owl-ufo') {
-          ufoHootTimer = window.setTimeout(() => {
+          ufoHootTimer = worldClock.setTimeout(() => {
             playAbductedOwlCall(soundRef.current)
             ufoHootTimer = null
           }, 12_050)
@@ -1366,9 +1367,9 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
     return () => {
       disposed = true
       cancelSceneFrame(raf)
-      if (boomTimer !== null) window.clearTimeout(boomTimer)
-      if (owlTimer !== null) window.clearTimeout(owlTimer)
-      if (ufoHootTimer !== null) window.clearTimeout(ufoHootTimer)
+      if (boomTimer !== null) worldClock.clearTimeout(boomTimer)
+      if (owlTimer !== null) worldClock.clearTimeout(owlTimer)
+      if (ufoHootTimer !== null) worldClock.clearTimeout(ufoHootTimer)
       window.removeEventListener('resize', resize)
       surface.dispose()
     }
