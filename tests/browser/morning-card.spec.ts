@@ -123,3 +123,74 @@ test('back after a closed night: your world kept going', async ({ browser }) => 
   expect(errors).toEqual([])
   await context.close()
 })
+
+const SKY_KINDS = ['owl', 'owl-army', 'owl-ufo', 'aurora', 'supernova', 'great-meteor', 'impossible-star']
+
+async function wakeToCard(page: Page) {
+  await sleepFor(page, HOUR)
+  await page.mouse.click(640, 300)
+  await sleepFor(page, 8 * HOUR)
+  await page.mouse.click(640, 300)
+  await expect(card(page)).toBeVisible()
+}
+
+test('tap a moment on the card and it plays again', async ({ page }) => {
+  test.slow()
+  const seed = findSeed((kinds) => kinds.some((kind) => SKY_KINDS.includes(kind)))
+  const kind = notableKinds(seed, ...NIGHT).find((k) => SKY_KINDS.includes(k))!
+  const errors = await boot(page, `/?world=black&alive=1&seed=${seed}&time=manual&timeStart=${T0}`)
+  await wakeToCard(page)
+  await expect(card(page)).toContainText('Tap a moment to see it again.')
+  const sky = page.locator('.rare-sky-event-canvas')
+  await expect(sky).toHaveCount(0)
+
+  const [one, many] = NAMES[kind]
+  await card(page).getByRole('button', { name: new RegExp(`^See again: (${one}|\\d+ ${many})`) }).click()
+  await expect(card(page)).not.toBeVisible()
+  await expect(sky).toHaveCount(1)
+
+  // It plays out and leaves, like the first time.
+  await sleepFor(page, 100_000)
+  await expect(sky).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('share the night: a picture, and a link that opens the same world', async ({ browser }) => {
+  test.slow()
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
+  // No share sheet here, as on most desktops: the picture is saved instead.
+  await context.addInitScript(() => Object.defineProperty(navigator, 'canShare', { value: undefined }))
+  const page = await context.newPage()
+  const errors = await boot(page, `/?world=black&alive=1&seed=${BUSY_SEED}&time=manual&timeStart=${T0}`)
+  await wakeToCard(page)
+
+  const downloading = page.waitForEvent('download')
+  await card(page).getByRole('button', { name: 'Share this night' }).click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('while-you-slept.png')
+  await expect(card(page).getByRole('status')).toHaveText('Picture saved. The link to your world is copied.')
+  const picture = await page.evaluate(async (url) => {
+    const bitmap = await createImageBitmap(await (await fetch(url)).blob())
+    return [bitmap.width, bitmap.height]
+  }, await download.url())
+  expect(picture).toEqual([1080, 1350])
+
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toMatch(new RegExp(`/\\?night=${BUSY_SEED}-[0-9a-z]+$`))
+  expect(new URL(link).searchParams.get('night')).toBe(`${BUSY_SEED}-${EPOCH.toString(36)}`)
+
+  // Someone opens it later: they're in that world, at its current moment, and
+  // it doesn't replace their own.
+  const friend = await browser.newPage()
+  // A moment of weather a day later, so the check can't pass on the calm default.
+  const plan = createWorldPlan({ seed: BUSY_SEED, epoch: EPOCH })
+  let later = EPOCH + 30 * HOUR
+  while (plan.weatherAt(later).phase === 'calm') later = plan.weatherAt(later).endsAt + 60_000
+  await boot(friend, `${new URL(link).search}&world=black&alive=1&time=manual&timeStart=${new Date(later).toISOString()}`.replace(/^\?/, '/?'))
+  const expected = plan.weatherAt(later).phase
+  await expect(friend.locator('main.pitchblack')).toHaveAttribute('data-alive-phase', expected)
+  expect(await friend.evaluate(() => localStorage.getItem('this-quiet-world-world-v1'))).toBeNull()
+  await friend.close()
+  expect(errors).toEqual([])
+  await context.close()
+})

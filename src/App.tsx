@@ -232,6 +232,7 @@ function App() {
     completeRareEvent: completeAliveRareEvent,
     ambientLifeEvents,
     completeAmbientLifeEvent,
+    replay: replayWorldEvent,
   } = useAliveWorld({
     enabled: testMode === null,
     autonomous: aliveRuntimeOn,
@@ -873,7 +874,7 @@ function App() {
         {(aliveRuntimeOn || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'lantern') && <AliveNightSky phase={testMode === 'train' || testMode === 'lantern' ? 'calm' : alivePhase} />}
         {worldEventsActive && aliveRareEvents.filter((event) => event.kind !== 'ground-fog').map((event) => (
           <RareSkyEventLayer
-            key={`alive-rare-sky-${event.kind}-${event.id}`}
+            key={`alive-rare-sky-${event.kind}-${event.id}-${event.replay ?? 0}`}
             event={event}
             soundOn={soundOn}
             onComplete={completeAliveRareEvent}
@@ -903,7 +904,7 @@ function App() {
         <GlobalMoon visible={displayLayers.moon} halo={worldEventsActive && displayLayers.moon && moonHalo} />
         {worldEventsActive && ambientLifeEvents.map((event) => (
           <AmbientLifeLayer
-            key={`ambient-life-${event.kind}-${event.id}`}
+            key={`ambient-life-${event.kind}-${event.id}-${event.replay ?? 0}`}
             event={event}
             soundOn={soundOn}
             phase={eventPhase}
@@ -937,7 +938,7 @@ function App() {
           />
           {worldEventsActive && aliveRareEvents.filter((event) => event.kind === 'ground-fog').map((event) => (
             <RareGroundEventLayer
-              key={`alive-rare-ground-${event.kind}-${event.id}`}
+              key={`alive-rare-ground-${event.kind}-${event.id}-${event.replay ?? 0}`}
               event={event}
               onComplete={completeAliveRareEvent}
             />
@@ -1006,7 +1007,11 @@ function App() {
         onCancel={cancelSleepTimer}
       />
       <SunriseWakeActions sunrise={sunrise} onManage={() => setSunrisePanelOpen(true)} />
-      <MorningCardDialog card={morningCard.card} onClose={morningCard.close} />
+      <MorningCardDialog
+        card={morningCard.card}
+        onClose={morningCard.close}
+        onReplay={worldEventsActive ? replayWorldEvent : null}
+      />
 
       <div hidden={showUtilities || sunrisePanelOpen || sleepTimerPanelOpen} className={`first-visit-whisper ${firstVisit ? 'visible' : ''}`} aria-hidden={!firstVisit}>
         <h1 className="first-visit-title">This Quiet World</h1>

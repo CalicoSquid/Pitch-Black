@@ -10,7 +10,15 @@ import { isVeryRare, type AmbientLifeEventKind, type PlannedEvent } from './worl
 
 export type CardKind = Exclude<RareEventKind, 'ground-fog'> | Exclude<AmbientLifeEventKind, 'airplane'>
 
-export type CardPhrase = { kind: CardKind; text: string; veryRare: boolean; firstAt: number; count: number }
+export type CardPhrase = {
+  kind: CardKind
+  text: string
+  veryRare: boolean
+  firstAt: number
+  count: number
+  /** The first of them, for a replay. */
+  event: PlannedEvent
+}
 
 export type MorningCardSummary = {
   from: number
@@ -57,7 +65,7 @@ function phrases(events: PlannedEvent[], formatTime: (time: number) => string, w
     const text = count === 1
       ? (withTimes ? `${name.one} at ${formatTime(first.at)}` : name.one)
       : `${count} ${name.many}`
-    return { kind, text, veryRare, firstAt: first.at, count }
+    return { kind, text, veryRare, firstAt: first.at, count, event: first }
   })
   // Very rare sightings always make the card; then the most frequent; then told in time order.
   const kept = [...all]
@@ -85,4 +93,16 @@ export function joinPhrases(texts: string[], more = 0) {
   const parts = more > 0 ? [...texts, 'more'] : texts
   if (parts.length <= 1) return parts.join('')
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+}
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** The card as plain sentences, for sharing. */
+export function cardSentences(card: MorningCardSummary) {
+  const seen = card.seen.length > 0 ? `${capitalize(joinPhrases(card.seen.map((p) => p.text), card.seenMore))}.` : null
+  const keptGoing = card.keptGoing.length > 0
+    ? `Your world kept going while you were away: ${joinPhrases(card.keptGoing.map((p) => p.text), card.keptGoingMore)}.`
+    : null
+  const still = seen === null && keptGoing === null ? 'A still night. Nothing stirred.' : null
+  return { seen, keptGoing, still }
 }

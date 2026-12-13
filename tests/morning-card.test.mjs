@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
+import { linkWorldClock } from './support/link-world-clock.mjs'
 
 // morningCard.ts imports worldPlan.ts: load both, pointing the import at the loaded copy.
 async function loadModule(path, replace = (text) => text) {
@@ -13,7 +14,8 @@ async function loadModule(path, replace = (text) => text) {
 }
 const planUrl = await loadModule('../src/world/worldPlan.ts')
 const { createWorldPlan, isNotable } = await import(planUrl)
-const { summarizeNight, joinPhrases } = await import(await loadModule('../src/world/morningCard.ts', (text) => text.replace(/from '\.\/worldPlan'/, `from '${planUrl}'`)))
+const { summarizeNight, joinPhrases, cardSentences } = await import(await loadModule('../src/world/morningCard.ts', (text) => text.replace(/from '\.\/worldPlan'/, `from '${planUrl}'`)))
+const { parseNight, nightValue, nightLink, HOUSE_EPOCH } = await import(await loadModule('../src/world/worldSeed.ts', (text) => linkWorldClock(text).replace(/from '\.\/worldPlan'/, `from '${planUrl}'`)))
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -65,4 +67,32 @@ test('a long time away stays a few lines, very rare sightings always kept', () =
   const veryRareKinds = [...kinds].filter((k) => k === 'aurora' || k === 'supernova' || k === 'owl-ufo')
   for (const kind of veryRareKinds) assert.ok(card.keptGoing.some((p) => p.kind === kind), `${kind} kept`)
   if (card.keptGoingMore > 0) assert.match(joinPhrases(card.keptGoing.map((p) => p.text), card.keptGoingMore), / and more$/)
+})
+
+test('a night link opens exactly the world it came from', () => {
+  const own = { seed: 2847561923, epoch: Date.UTC(2026, 11, 12, 22, 14, 3, 517) }
+  assert.match(nightValue(own), /^2847561923-[0-9a-z]+$/)
+  assert.deepEqual(parseNight(nightValue(own)), own)
+  assert.equal(nightLink(own), `https://thisquiet.world/?night=${nightValue(own)}`)
+
+  // House worlds are just a number, and all began at the same moment.
+  assert.deepEqual(parseNight('1'), { seed: 1, epoch: HOUSE_EPOCH })
+  assert.equal(nightValue({ seed: 412, epoch: HOUSE_EPOCH }), '412')
+  assert.deepEqual(parseNight(' 412 '), { seed: 412, epoch: HOUSE_EPOCH })
+
+  for (const bad of ['', 'abc', '-1', '4294967296', '12-', '12-!!', '1.5', '412-zzzzzzzzzzz', '412-1']) {
+    assert.equal(parseNight(bad), null, `${JSON.stringify(bad)} is not a night`)
+  }
+})
+
+test('the card reads as plain sentences for sharing', () => {
+  const events = [rare(1, 'owl', EPOCH + 30 * MINUTE), rare(2, 'supernova', EPOCH + 3 * HOUR), life(3, 'train', EPOCH + 5 * HOUR)]
+  const card = summarizeNight(events, new Set([1, 2]), EPOCH, EPOCH + 8 * HOUR, time)
+  assert.deepEqual(cardSentences(card), {
+    seen: 'An owl at 30m and a supernova at 180m.',
+    keptGoing: 'Your world kept going while you were away: the night train.',
+    still: null,
+  })
+  assert.equal(card.seen[1].event.id, 2, 'each phrase carries its event, for a replay')
+  assert.deepEqual(cardSentences(summarizeNight([], new Set(), EPOCH, EPOCH + HOUR, time)), { seen: null, keptGoing: null, still: 'A still night. Nothing stirred.' })
 })

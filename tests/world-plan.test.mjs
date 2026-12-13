@@ -40,6 +40,27 @@ test('answers do not depend on the order questions are asked in', () => {
   assert.equal(strip(pieces), strip(whole))
 })
 
+test('an old world skips ahead to the same answers as one that lived every hour', () => {
+  // A plan that built every cycle for 40 days, against one asked cold at day 40.
+  const lived = createWorldPlan({ seed: 31, epoch: EPOCH })
+  for (let t = EPOCH; t < EPOCH + 40 * DAY; t += 6 * HOUR) lived.eventsBetween(t, t + 6 * HOUR)
+  const cold = createWorldPlan({ seed: 31, epoch: EPOCH })
+  const from = EPOCH + 39 * DAY
+  assert.equal(strip(cold.eventsBetween(from, from + DAY)), strip(lived.eventsBetween(from, from + DAY)))
+  assert.equal(strip(cold.weatherAt(from + 5 * HOUR)), strip(lived.weatherAt(from + 5 * HOUR)))
+  assert.equal(strip(cold.tideAt(from + 7 * HOUR)), strip(lived.tideAt(from + 7 * HOUR)))
+
+  // Then asked about a week earlier than the history it keeps: rebuilt, same answers.
+  const earlier = EPOCH + 30 * DAY
+  assert.equal(strip(cold.eventsBetween(earlier, earlier + 4 * HOUR)), strip(createWorldPlan({ seed: 31, epoch: EPOCH }).eventsBetween(earlier, earlier + 4 * HOUR)))
+
+  // A house world started long ago still answers quickly.
+  const house = createWorldPlan({ seed: 1, epoch: EPOCH - 5 * 365 * DAY })
+  const started = performance.now()
+  house.worldAt(EPOCH)
+  assert.ok(performance.now() - started < 400, 'five years of cycles are stepped over, not built')
+})
+
 test('weather covers every moment with no gaps, following the phase chain', () => {
   const plan = createWorldPlan({ seed: 99, epoch: EPOCH })
   let segment = plan.weatherAt(EPOCH)

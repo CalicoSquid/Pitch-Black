@@ -1667,3 +1667,14 @@ html[data-render-quality="low"] .utility-panel {
 .morning-card-seen { margin: 0; font-size: clamp(17px, 3.6vw, 20px); line-height: 1.6; color: #e6ddd2; }
 .morning-card-kept { margin: 0; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.055); font-size: 14px; line-height: 1.65; color: #a39c96; }
 .morning-card-rare { font-style: normal; color: #f3d2a2; text-shadow: 0 0 14px rgba(243, 190, 120, .35); }
+.morning-card-phrase {
+  border-radius: 3px; cursor: pointer;
+  text-decoration: underline; text-decoration-color: rgba(230, 221, 210, .22);
+  text-decoration-thickness: 1px; text-underline-offset: .25em;
+}
+.morning-card-phrase:hover { text-decoration-color: rgba(231, 184, 139, .75); }
+.morning-card-phrase:focus-visible { outline: 2px solid #e7b88b; outline-offset: 3px; }
+.morning-card-footer { display: grid; gap: 12px; justify-items: start; margin-top: 26px; }
+.morning-card-hint { margin: 0; font-size: 12px; color: #857e78; letter-spacing: .02em; }
+.morning-card-status { margin: 0; min-height: 1em; font-size: 13px; color: #aba5a0; }
+.morning-card-status:empty { display: none; }

@@ -44,6 +44,8 @@ export type AmbientLifeEvent = {
   hornDelay?: number
   startedAt?: number
   cancelledAt?: number
+  /** Set on a replay from the morning card: same id (so it looks the same), fresh start. */
+  replay?: number
 }
 
 export type AliveSkyEvent = {
@@ -429,10 +431,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
   const cycles: Cycle[] = []
   let lastWeatherPhase: AlivePhase | null = null
 
-  function addCycle() {
-    const previous = cycles[cycles.length - 1]
-    const index = previous ? previous.index + 1 : 0
-    const startsAt = previous ? previous.endsAt : epoch
+  function addCycle(index: number, startsAt: number) {
     const tides = makeTides(index, startsAt)
     const raw = makeWeather(index, tides)
     const weather: WeatherSegment[] = raw.map((segment, i) => ({
@@ -445,15 +444,52 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     cycles.push({ index, startsAt, endsAt: tides[tides.length - 1].endsAt, tides, weather, events: makeEvents(index, tides, raw) })
   }
 
+  function addNextCycle() {
+    const last = cycles[cycles.length - 1]
+    addCycle(last.index + 1, last.endsAt)
+  }
+
+  // An old world (a house world, a tab left open for weeks) doesn't build every
+  // cycle since its epoch. Only a cycle's tide lengths decide where the next
+  // one starts, and those are a few draws each, so the plan steps over the old
+  // cycles cheaply and builds just the recent ones in full. Every cycle ends
+  // calm (its last tide is always Still), so nothing else carries across.
+  const CHECKPOINT_EVERY = 256
+  const checkpoints: { index: number; startsAt: number }[] = [{ index: 0, startsAt: epoch }]
+
+  /** Start the retained history at the cycle containing `time`. */
+  function restartAt(time: number) {
+    let mark = checkpoints[0]
+    for (const checkpoint of checkpoints) if (checkpoint.startsAt <= time) mark = checkpoint
+    let { index, startsAt } = mark
+    for (;;) {
+      const tides = makeTides(index, startsAt)
+      const endsAt = tides[tides.length - 1].endsAt
+      if (endsAt > time) break
+      index += 1
+      startsAt = endsAt
+      if (index % CHECKPOINT_EVERY === 0 && index / CHECKPOINT_EVERY === checkpoints.length) checkpoints.push({ index, startsAt })
+    }
+    cycles.length = 0
+    microCache.clear()
+    lastWeatherPhase = index === 0 ? null : 'calm'
+    addCycle(index, startsAt)
+  }
+
   function ensureCycles(until: number) {
-    if (cycles.length === 0) addCycle()
-    while (cycles[cycles.length - 1].endsAt <= until) addCycle()
+    // A first question, or one far past everything built so far: skip ahead.
+    if (cycles.length === 0 || until - cycles[cycles.length - 1].endsAt > RETAIN) restartAt(Math.max(epoch, until - RETAIN))
+    while (cycles[cycles.length - 1].endsAt <= until) addNextCycle()
   }
 
   function cycleAt(time: number): Cycle {
     const t = Math.max(epoch, time)
     ensureCycles(t)
-    if (t < cycles[0].startsAt) return cycles[0] // older than retained history
+    // Further back than the history kept: rebuild from there (same answers).
+    if (t < cycles[0].startsAt) {
+      restartAt(t)
+      ensureCycles(t)
+    }
     let low = 0
     let high = cycles.length - 1
     while (low < high) {
@@ -561,9 +597,9 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
   function eventsBetween(from: number, to: number): PlannedEvent[] {
     const start = Math.max(epoch, from)
     if (to <= start) return []
+    const first = cycleAt(start)
     ensureCycles(to)
     const found: PlannedEvent[] = []
-    const first = cycleAt(start)
     for (const cycle of cycles) {
       if (cycle.endsAt <= start || cycle.index < first.index) continue
       if (cycle.startsAt >= to) break

@@ -11,6 +11,8 @@ export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-s
 export type RareEventState = {
   kind: RareEventKind
   id: number
+  /** Set on a replay from the morning card: same id (so it looks the same), fresh start. */
+  replay?: number
 }
 
 type LayerProps = {

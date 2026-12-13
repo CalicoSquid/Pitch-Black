@@ -11,6 +11,7 @@ import {
   isHeroKind,
   isNotable,
   lifeFitsPhase,
+  RARE_DURATION,
   rareFitsPhase,
   skyFitsPhase,
   type AliveSkyEvent,
@@ -114,6 +115,7 @@ export function useAliveWorld({
   const eventsEnabledRef = useRef(eventsEnabled)
   const manualStormActiveRef = useRef(manualStormActive)
   const manualMoonVisibleRef = useRef(manualMoonVisible)
+  const replayRef = useRef<(event: PlannedEvent) => boolean>(() => false)
 
   // Publish committed controls before scheduler callbacks run.
   useLayoutEffect(() => {
@@ -405,6 +407,34 @@ export function useAliveWorld({
       tickTimer = worldClock.setTimeout(tick, Math.max(0, wakeAt - now))
     }
 
+    // A moment from the morning card, shown again now. It keeps its id, so the
+    // owl perches where it perched; it isn't a sighting, and it takes the stage
+    // from whatever is on screen, because someone just asked for it.
+    let replays = 0
+    replayRef.current = (event) => {
+      if (!eventsEnabledRef.current) return false
+      const now = worldClock.wallNow()
+      replays += 1
+      if (event.type === 'rare') {
+        rareEventsRef.current = []
+        if (!emitRareEvent(event.rare, event.id)) return false
+        const next = rareEventsRef.current.map((shown) => shown.id === event.id ? { ...shown, replay: replays } : shown)
+        rareEventsRef.current = next
+        setRareEvents(next)
+        plannedEnd.set(event.id, now + RARE_DURATION[event.rare])
+        return true
+      }
+      if (event.type === 'life') {
+        ambientLifeEventsRef.current = []
+        const { cancelledAt: _plannedExit, ...life } = event.life
+        void _plannedExit
+        if (!emitAmbientLifeEvent({ ...life, id: event.id, startedAt: now, replay: replays })) return false
+        plannedEnd.set(event.id, now + (life.duration ?? 0))
+        return true
+      }
+      return false
+    }
+
     // Arriving mid-crossing: anything still under way joins in progress.
     const openedAt = worldClock.wallNow()
     for (const event of plan.worldAt(openedAt).active) {
@@ -420,6 +450,7 @@ export function useAliveWorld({
 
     return () => {
       disposed = true
+      replayRef.current = () => false
       worldClock.clearTimeout(tickTimer)
       worldClock.clearTimeout(microEndTimer)
       worldClock.clearTimeout(ambientExitTimer)
@@ -438,7 +469,11 @@ export function useAliveWorld({
     }
   }, [enabled, setScene])
 
+  /** Show one of tonight's moments again, now. False if the screen can't (Pure Black). */
+  const replay = useCallback((event: PlannedEvent) => replayRef.current(event), [])
+
   return {
+    replay,
     phase,
     eventPhase,
     weatherSpeed,
