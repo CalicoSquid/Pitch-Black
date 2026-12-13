@@ -57,3 +57,29 @@ test('no shower in March', async ({ page }) => {
   await expect(meteors(page)).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+test('on a shower night a quiet note says so, then fades, and stays quiet in March', async ({ page }) => {
+  const note = page.locator('.shower-note')
+  // The Geminids are well under way on the 13th; on the 14th they peak.
+  let errors = await boot(page, '2026-12-13T02:00:00.000Z')
+  await expect(note).not.toHaveClass(/visible/)
+  await stepTo(page, Date.parse('2026-12-13T02:00:04.000Z'))
+  await expect(note).toHaveClass(/visible/)
+  await expect(note).toHaveText('the geminids are falling tonight')
+  await stepTo(page, Date.parse('2026-12-13T02:00:20.000Z'))
+  await expect(note).not.toHaveClass(/visible/)
+  // Once a visit: it doesn't come back.
+  await stepTo(page, Date.parse('2026-12-13T02:30:00.000Z'))
+  await expect(note).not.toHaveClass(/visible/)
+  expect(errors).toEqual([])
+
+  errors = await boot(page, '2026-12-14T13:00:00.000Z')
+  await stepTo(page, Date.parse('2026-12-14T13:00:04.000Z'))
+  await expect(note).toHaveText('the geminids peak tonight')
+  expect(errors).toEqual([])
+
+  errors = await boot(page, '2026-03-10T22:00:00.000Z')
+  await stepTo(page, Date.parse('2026-03-10T22:00:30.000Z'))
+  await expect(note).not.toHaveClass(/visible/)
+  expect(errors).toEqual([])
+})

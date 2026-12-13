@@ -1743,6 +1743,25 @@ html[data-render-quality="low"] .utility-panel {
   transition: opacity 1.6s ease;
 }
 .sound-hint.visible { opacity: 1; animation: sound-hint-breathe 5.5s ease-in-out 1.6s infinite; }
+/* A real shower's night: a quiet line at the top, then gone. */
+.shower-note {
+  position: absolute;
+  left: 50%;
+  top: max(34px, calc(env(safe-area-inset-top) + 24px));
+  transform: translateX(-50%);
+  z-index: 30;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 11px;
+  letter-spacing: .32em;
+  text-transform: lowercase;
+  color: rgba(255,255,255,.38);
+  opacity: 0;
+  transition: opacity 2.4s ease;
+}
+.shower-note.visible { opacity: 1; }
+@media (max-width: 420px) { .shower-note { letter-spacing: .2em; font-size: 10px; } }
+@media (prefers-reduced-motion: reduce) { .shower-note { transition-duration: 0ms; } }
 @keyframes sound-hint-breathe { 50% { color: rgba(255,255,255,.2); } }
 @media (prefers-reduced-motion: reduce) {
   .sound-hint, .sound-hint.visible { animation: none; transition-duration: 0ms; }

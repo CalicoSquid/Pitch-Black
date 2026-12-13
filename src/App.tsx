@@ -39,6 +39,7 @@ import { SunriseDialog, SunriseWakeActions } from './sunrise/SunriseDialog'
 import { SunriseLayer } from './sunrise/SunriseLayer'
 import { useSunriseAlarm } from './sunrise/useSunriseAlarm'
 import { realClock, worldClock } from './world/worldClock'
+import { useShowerNote } from './ui/useShowerNote'
 
 type WakeLockSentinelLike = {
   release: () => Promise<void>
@@ -219,6 +220,7 @@ function App() {
   // opt-out; a black base with Moon/Storm/Fireflies is still a composed world.
   const manualBlack = !aliveOn && scene === 'black' && !layers.moon && !layers.storm && !layers.fireflies
   const worldEventsActive = testMode === null && !manualBlack
+  const showerNote = useShowerNote(worldEventsActive)
   const [showUtilities, setShowUtilities] = useState(false)
   // The sky picker opens from the sky chip on the dock.
   const [skyOpen, setSkyOpen] = useState(false)
@@ -1091,6 +1093,10 @@ function App() {
         <h1 className="first-visit-title">This Quiet World</h1>
         <div className="first-visit-hint">A small night world, already running. It’s yours, and it keeps going while you sleep.</div>
         <div className="first-visit-secondary">{soundHintVisible ? 'Tap anywhere for sound. ' : ''}Double-tap for fullscreen.</div>
+      </div>
+
+      <div className={`shower-note ${showerNote.visible && !showUtilities ? 'visible' : ''}`} aria-hidden={!showerNote.visible}>
+        {showerNote.text}
       </div>
 
       <div className={`sound-hint ${soundHintVisible && !firstVisit && !showUtilities ? 'visible' : ''}`} aria-hidden={!soundHintVisible || firstVisit}>
