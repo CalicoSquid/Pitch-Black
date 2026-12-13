@@ -168,10 +168,25 @@ export const worldClock = clockFromLocation()
  * Web Audio nodes after a fade (which runs on the sound card's clock), and
  * measuring real input or CPU timing.
  */
-export const realClock = {
+const realTime = {
   now: () => performance.now(),
   setTimeout: (callback: () => void, delay = 0) => window.setTimeout(callback, delay),
   clearTimeout: (id: number | null | undefined) => { if (id !== null && id !== undefined) window.clearTimeout(id) },
   setInterval: (callback: () => void, every: number) => window.setInterval(callback, every),
   clearInterval: (id: number | null | undefined) => { if (id !== null && id !== undefined) window.clearInterval(id) },
 }
+
+// Recording (?record=1 on the manual clock): sound is rendered offline in
+// step with the world, so its tidy-up timers must follow world time too.
+const recordingOnWorldTime = worldClock.manual && typeof window !== 'undefined'
+  && new URLSearchParams(window.location?.search ?? '').get('record') === '1'
+
+export const realClock: typeof realTime = recordingOnWorldTime
+  ? {
+      now: () => worldClock.now(),
+      setTimeout: (callback, delay = 0) => worldClock.setTimeout(callback, delay),
+      clearTimeout: (id) => worldClock.clearTimeout(id),
+      setInterval: (callback, every) => worldClock.setInterval(callback, every),
+      clearInterval: (id) => worldClock.clearInterval(id),
+    }
+  : realTime

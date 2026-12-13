@@ -1,6 +1,8 @@
 import { AudioBufferCache } from './audioBufferCache'
+import { recordingSound } from '../recordMode'
 
-const audioBufferCache = new AudioBufferCache()
+// A recording swaps audio contexts every few minutes: keep every decoded sound, so none is decoded twice.
+const audioBufferCache = new AudioBufferCache(recordingSound ? 1024 * 1024 * 1024 : undefined)
 const pendingDecodes = new Map<string, Promise<AudioBuffer>>()
 
 function publicAudioUrl(fileName: string) {

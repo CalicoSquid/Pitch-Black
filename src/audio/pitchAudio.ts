@@ -14,6 +14,8 @@ let pitchAudioNeedsReadySignal = true
 let readyTimer = 0
 let audioGeneration = 0
 let transientGeneration = 0
+/** A recording's offline context is in charge (see recordAudio.ts): no autoplay gate, no suspending. */
+let recordingAudio = false
 
 export const PITCH_AUDIO_READY_EVENT = 'tqw:pitch-audio-ready'
 
@@ -120,7 +122,28 @@ function observePitchAudioState(audioCtx: AudioContext) {
   if (typeof audioCtx.addEventListener === 'function') audioCtx.addEventListener('statechange', onStateChange)
 }
 
+/**
+ * Recording: hand the sound code an offline context (or none, between
+ * segments). Persistent beds rebuild on the ready signal, at full volume at
+ * once: the recorder crossfades segments itself.
+ */
+export function setRecordingAudioContext(audioCtx: AudioContext | null) {
+  recordingAudio = true
+  cancelPitchAudioTransients()
+  pitchAudioContext = audioCtx
+  pitchAudioOutputGain = null
+  pitchAudioDawnGain = null
+  pitchAudioFadeGain = null
+  pitchAudioMuteGain = null
+  pitchAudioTransientGain = null
+  if (!audioCtx) return
+  ensurePitchAudioMaster(audioCtx)
+  pitchAudioNeedsReadySignal = false
+  window.dispatchEvent(new Event(PITCH_AUDIO_READY_EVENT))
+}
+
 export function unlockPitchAudio() {
+  if (recordingAudio) return pitchAudioContext
   try {
     // Never create or resume Web Audio while the page is backgrounded. Some
     // mobile browsers otherwise keep ambient audio alive after the browser closes.
@@ -173,6 +196,7 @@ export function unlockPitchAudio() {
 }
 
 export function suspendPitchAudio() {
+  if (recordingAudio) return
   audioGeneration += 1
   realClock.clearTimeout(readyTimer)
   readyTimer = 0

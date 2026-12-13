@@ -40,7 +40,10 @@ import { SunriseLayer } from './sunrise/SunriseLayer'
 import { useSunriseAlarm } from './sunrise/useSunriseAlarm'
 import { realClock, worldClock } from './world/worldClock'
 import { useShowerNote } from './ui/useShowerNote'
-import { recording } from './recordMode'
+import { recording, recordingSound } from './recordMode'
+import { installRecordingAudio } from './audio/recordAudio'
+
+if (recordingSound) installRecordingAudio()
 
 type WakeLockSentinelLike = {
   release: () => Promise<void>
@@ -110,7 +113,7 @@ function readSharedWorld(): Partial<PitchPreferences> | null {
     scene: world,
     aliveOn: sharedAliveOn,
     showClock: params.get('clock') === '1',
-    soundOn: false,
+    soundOn: recordingSound,
     layers: sharedAliveOn
       ? { moon: false, storm: false, fireflies: false }
       : {

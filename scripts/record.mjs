@@ -14,12 +14,17 @@
 // where a cycle of the night begins: the sky is calm and still there, so a
 // join can't be seen. Each slice starts with a short warm-up that isn't kept.
 //
-// Writes <name>.mp4 (picture only for now; sound comes separately),
-// <name>.chapters.txt, <name>.description.txt and <name>.json.
+// Sound is rendered in the same run (src/audio/recordAudio.ts): the page's
+// own Web Audio, on an offline context stepped with the world, so thunder
+// lands on its flash. It comes out in segments of a few minutes, joined here
+// with crossfades at quiet moments, then brought to a steady sleep level
+// (about -22 LUFS) with the loud peaks (close thunder, the train horn) capped.
+//
+// Writes <name>.mp4, <name>.chapters.txt, <name>.description.txt and <name>.json.
 
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,6 +53,9 @@ const { values: args } = parseArgs({
     name: { type: 'string' },
     url: { type: 'string' }, // a running site; otherwise build and serve dist/
     gpu: { type: 'boolean', default: true },
+    sound: { type: 'boolean', default: true },
+    segment: { type: 'string', default: '5' }, // minutes of sound per offline segment
+    loudness: { type: 'string', default: '-22' }, // LUFS
     help: { type: 'boolean', default: false },
   },
 })
@@ -63,7 +71,10 @@ if (args.help || !args.from || (!args.hours && !args.minutes)) {
   --warmup 30           seconds run before each slice and thrown away
   --encoder x264        or qsv (Intel Quick Sync)
   --out renders/        where the video, chapters and description go
-  --url http://...      record a site that's already running`)
+  --url http://...      record a site that's already running
+  --no-sound            picture only
+  --segment 5           minutes of sound per offline segment
+  --loudness -22        target LUFS (YouTube sleep videos: about -24 to -20)`)
   process.exit(args.help ? 0 : 1)
 }
 
@@ -115,6 +126,35 @@ function slices() {
   return edges.slice(0, -1).map((start, i) => ({ index: i, start, end: edges[i + 1] }))
 }
 
+// --- Where the sound's segments join ------------------------------------------
+// At a quiet moment: no storm (thunder is the page's own, not in the plan),
+// nothing under way and nothing about to start, so a crossfade only ever
+// blends two copies of the same steady bed.
+
+const SAMPLES_PER_FRAME = 1600 // 48 kHz / 30 fps
+
+function quietAt(time) {
+  if (plan.weatherAt(time).phase === 'storm' || plan.weatherAt(time + 8_000).phase === 'storm') return false
+  return plan.worldAt(time).active.length === 0 && plan.eventsBetween(time, time + 8_000).length === 0
+}
+
+/** Frames where this slice's sound segments begin: the first at the warm-up, then about every --segment minutes. */
+function soundSeams(slice, warmupFrames) {
+  const every = Math.round((Number(args.segment) * MINUTE) / FRAME)
+  const seams = [slice.start - warmupFrames]
+  for (let target = slice.start + every; target < slice.end - FPS * 60; target += every) {
+    let found = null
+    for (let offset = 0; offset <= FPS * 120 && found === null; offset += FPS) {
+      for (const frame of [target + offset, target - offset]) {
+        if (frame > seams[seams.length - 1] + FPS * 60 && frame < slice.end - FPS * 30 && quietAt(from + frame * FRAME)) { found = frame; break }
+      }
+    }
+    seams.push(found ?? target)
+    target = seams[seams.length - 1]
+  }
+  return seams
+}
+
 // --- Serving the site -----------------------------------------------------------
 
 function run(command, commandArgs, options = {}) {
@@ -160,21 +200,16 @@ const ENCODERS = {
 }
 
 async function renderSlice(site, slice, dir, progress) {
-  const browser = await chromium.launch({ args: args.gpu ? ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] : [] })
+  const browser = await chromium.launch({ args: [...(args.gpu ? ['--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist'] : []), '--disable-gpu-vsync', '--disable-frame-rate-limit'] })
   try {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     const warmupFrames = Math.round((Number(args.warmup) * 1000) / FRAME)
     const startsAt = from + (slice.start - warmupFrames) * FRAME
-    const query = new URLSearchParams({ world: 'black', alive: '1', night, time: 'manual', timeStart: new Date(startsAt).toISOString(), record: '1' })
+    const query = new URLSearchParams({ world: 'black', alive: '1', night, time: 'manual', timeStart: new Date(startsAt).toISOString(), record: '1', ...(args.sound ? { sound: '1' } : {}) })
     await page.goto(`${site.url}/?${query}`)
     await page.waitForSelector('html[data-tqw-booted="1"]', { timeout: 60_000 })
-
-    // Warm up, unrecorded, so the slice opens on a settled world.
-    for (let done = 0; done < warmupFrames; done += 30) {
-      await page.evaluate(([count, frame]) => { for (let i = 0; i < count; i += 1) window.__tqwClock.step(frame) }, [Math.min(30, warmupFrames - done), FRAME])
-    }
 
     // A one-pixel corner that flickers between two blacks, so the compositor
     // sends a frame even when nothing in the world moved.
@@ -188,12 +223,40 @@ async function renderSlice(site, slice, dir, progress) {
         flip = !flip
         tick.style.background = flip ? '#010101' : '#000'
         await new Promise((resolve) => setTimeout(resolve, 0)) // let React commit
+        await window.__tqwAudio?.advance() // and render the sound up to now
       }
     })
 
+    // Sound segments: begin one, and at each seam finish it, save it, begin the next.
+    const seams = args.sound ? soundSeams(slice, warmupFrames) : []
+    const segments = []
+    const beginSegment = async (i) => {
+      const length = ((seams[i + 1] ?? slice.end) - seams[i]) * FRAME / 1000
+      await page.evaluate((seconds) => window.__tqwAudio.begin(seconds), length)
+    }
+    const endSegment = async (i) => {
+      await page.evaluate(() => window.__tqwAudio.end())
+      const parts = []
+      for (;;) {
+        const part = await page.evaluate(() => window.__tqwAudio.take())
+        if (!part) break
+        parts.push(Buffer.from(part.base64, 'base64'))
+        if (part.last) break
+      }
+      const pcm = path.join(dir, `slice-${String(slice.index).padStart(3, '0')}-sound-${String(i).padStart(3, '0')}.pcm`)
+      await writeFile(pcm, Buffer.concat(parts))
+      segments.push({ file: pcm, beginFrame: seams[i], ownFrom: Math.max(seams[i], slice.start), ownTo: seams[i + 1] ?? slice.end })
+    }
+    if (args.sound) await beginSegment(0)
+
+    // Warm up, unrecorded, so the slice opens on a settled world (and settled sound).
+    for (let done = 0; done < warmupFrames; done += 30) {
+      await page.evaluate(async ([count, frame]) => { for (let i = 0; i < count; i += 1) await window.__tqwFrame(frame) }, [Math.min(30, warmupFrames - done), FRAME])
+    }
+
     const file = path.join(dir, `slice-${String(slice.index).padStart(3, '0')}.mp4`)
-    const ffmpeg = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', ...ENCODERS[args.encoder], '-r', String(FPS), file], { stdio: ['pipe', 'inherit', 'inherit'] })
-    const ffmpegDone = once(ffmpeg, 'exit')
+    const videoEncoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', ...ENCODERS[args.encoder], '-r', String(FPS), file], { stdio: ['pipe', 'inherit', 'inherit'] })
+    const videoDone = once(videoEncoder, 'exit')
 
     const cdp = await page.context().newCDPSession(page)
     let waiting = null
@@ -209,7 +272,13 @@ async function renderSlice(site, slice, dir, progress) {
     await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: width, maxHeight: height, everyNthFrame: 1 })
 
     let reused = 0
+    let seam = 1
     for (let frame = slice.start; frame < slice.end; frame += 1) {
+      if (seams[seam] === frame) {
+        await endSegment(seam - 1)
+        await beginSegment(seam)
+        seam += 1
+      }
       const next = new Promise((resolve) => {
         waiting = resolve
         setTimeout(() => { if (waiting === resolve) { waiting = null; resolve(null) } }, 2_000)
@@ -219,18 +288,72 @@ async function renderSlice(site, slice, dir, progress) {
       if (!jpeg) continue
       if (jpeg === last) reused += 1
       last = jpeg
-      if (!ffmpeg.stdin.write(jpeg)) await once(ffmpeg.stdin, 'drain')
+      if (!videoEncoder.stdin.write(jpeg)) await once(videoEncoder.stdin, 'drain')
       progress.done += 1
     }
     await cdp.send('Page.stopScreencast').catch(() => {})
-    ffmpeg.stdin.end()
-    const [code] = await ffmpegDone
+    if (args.sound) await endSegment(seam - 1)
+    videoEncoder.stdin.end()
+    const [code] = await videoDone
     if (code !== 0) throw new Error(`ffmpeg failed on slice ${slice.index}`)
     if (errors.length > 0) console.warn(`slice ${slice.index}: page errors:`, errors.slice(0, 3))
-    return { file, reused }
+    return { file, reused, segments }
   } finally {
     await browser.close()
   }
+}
+
+// --- Sound: join the segments, measure, level ----------------------------------
+
+async function ffmpeg(ffArgs, what) {
+  const child = spawn('ffmpeg', ['-y', '-loglevel', 'error', ...ffArgs], { stdio: 'inherit' })
+  const [code] = await once(child, 'exit')
+  if (code !== 0) throw new Error(`ffmpeg failed ${what}`)
+}
+
+const HOLD_SECONDS = 2 // a new segment's beds are still fading in: keep the old one alone
+const CROSSFADE_SECONDS = 2
+
+/** Every segment's own stretch, in order, each new one crossfaded in over the previous one's tail. */
+async function joinSound(segments, file) {
+  const encoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 's16le', '-ar', '48000', '-ac', '2', '-i', '-', '-c:a', 'flac', file], { stdio: ['pipe', 'inherit', 'inherit'] })
+  const encoded = once(encoder, 'exit')
+  const write = async (samples) => {
+    if (!encoder.stdin.write(Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength))) await once(encoder.stdin, 'drain')
+  }
+  let tail = null
+  const hold = HOLD_SECONDS * 48_000
+  const fade = CROSSFADE_SECONDS * 48_000
+  for (const segment of [...segments].sort((a, b) => a.ownFrom - b.ownFrom)) {
+    const bytes = await readFile(segment.file)
+    const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2)
+    const from = (segment.ownFrom - segment.beginFrame) * SAMPLES_PER_FRAME
+    const to = (segment.ownTo - segment.beginFrame) * SAMPLES_PER_FRAME
+    const own = pcm.slice(from * 2, to * 2)
+    if (tail) {
+      const frames = Math.min(own.length / 2, tail.length / 2, hold + fade)
+      for (let i = 0; i < frames; i += 1) {
+        const k = i < hold ? 0 : Math.sin(((i - hold) / fade) * (Math.PI / 2))
+        const j = i < hold ? 1 : Math.cos(((i - hold) / fade) * (Math.PI / 2))
+        for (let c = 0; c < 2; c += 1) own[i * 2 + c] = Math.max(-32768, Math.min(32767, Math.round(tail[i * 2 + c] * j + own[i * 2 + c] * k)))
+      }
+    }
+    await write(own)
+    tail = pcm.slice(to * 2, (to + hold + fade) * 2)
+    await rm(segment.file)
+  }
+  encoder.stdin.end()
+  const [code] = await encoded
+  if (code !== 0) throw new Error('ffmpeg failed encoding the sound')
+}
+
+async function measureLoudness(file) {
+  const child = spawn('ffmpeg', ['-hide_banner', '-i', file, '-af', 'loudnorm=print_format=json', '-f', 'null', '-'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  let log = ''
+  child.stderr.on('data', (chunk) => { log += chunk })
+  await once(child, 'exit')
+  const json = log.slice(log.lastIndexOf('{'), log.lastIndexOf('}') + 1)
+  return JSON.parse(json)
 }
 
 // --- The night -------------------------------------------------------------------
@@ -275,9 +398,22 @@ try {
 const listFile = path.join(sliceDir, 'slices.txt')
 await writeFile(listFile, results.map((r) => `file '${r.file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'))
 const video = path.join(outDir, `${name}.mp4`)
-const join = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-movflags', '+faststart', video], { stdio: 'inherit' })
-const [joined] = await once(join, 'exit')
-if (joined !== 0) throw new Error('joining the slices failed')
+const picture = args.sound ? path.join(sliceDir, 'picture.mp4') : video
+await ffmpeg(['-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-movflags', '+faststart', picture], 'joining the slices')
+
+let loudness = null
+if (args.sound) {
+  const sound = path.join(sliceDir, 'sound.flac')
+  await joinSound(results.flatMap((r) => r.segments), sound)
+  loudness = await measureLoudness(sound)
+  const gain = Number(args.loudness) - loudness.input_i
+  console.log(`Sound: ${loudness.input_i} LUFS measured, ${gain >= 0 ? '+' : ''}${gain.toFixed(1)} dB to ${args.loudness}, peaks capped at -2 dBFS`)
+  await ffmpeg([
+    '-i', picture, '-i', sound,
+    '-af', `volume=${gain.toFixed(2)}dB,alimiter=limit=0.79:attack=5:release=400:level=disabled`,
+    '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', video,
+  ], 'adding the sound')
+}
 await rm(sliceDir, { recursive: true, force: true })
 
 const seconds = (Date.now() - started) / 1000
@@ -287,5 +423,6 @@ await writeFile(path.join(outDir, `${name}.json`), JSON.stringify({
   night, seed: seed.seed, epoch: seed.epoch, from: new Date(from).toISOString(), to: new Date(to).toISOString(),
   frames: totalFrames, fps: FPS, size: `${width}x${height}`, slices: plannedSlices, renderSeconds: Math.round(seconds),
   timesRealTime: +((duration / 1000) / seconds).toFixed(2), reusedFrames: results.reduce((sum, r) => sum + r.reused, 0), chapters,
+  sound: loudness ? { measuredLufs: Number(loudness.input_i), targetLufs: Number(args.loudness), segments: results.flatMap((r) => r.segments).map(({ beginFrame, ownFrom, ownTo }) => ({ beginFrame, ownFrom, ownTo })) } : null,
 }, null, 2))
 console.log(`Done in ${world.timestamp(seconds * 1000)} (${((duration / 1000) / seconds).toFixed(2)}x real time): ${video}`)

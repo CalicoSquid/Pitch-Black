@@ -1,6 +1,6 @@
 // Scratch benchmark (not a test): screencast capture throughput, N browsers at once.
 import { chromium } from 'playwright'
-const URL = 'http://127.0.0.1:4174/?world=rain&storm=1&fireflies=1&moon=1&time=manual'
+const URL = 'http://127.0.0.1:4176/?world=rain&storm=1&fireflies=1&moon=1&time=manual'
 const FRAME = 1000 / 30
 export async function run({ workers, frames, args = [] }) {
   const one = async () => {
