@@ -6,6 +6,8 @@ import { standingWaterSurfaceY, surfaceYAt, worldBaseY } from '../world/worldSta
 import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
 import { worldClock } from '../world/worldClock'
 
+import { holdLandLight } from '../world/landLight'
+
 export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-storm' | 'ground-fog' | 'impossible-star' | 'owl' | 'owl-army' | 'owl-ufo'
 
 export type RareEventState = {
@@ -662,6 +664,8 @@ function drawSupernova(ctx: CanvasRenderingContext2D, width: number, height: num
   if (presence <= 0.001) return
 
   const bloom = ignition * (1 - collapse)
+  // The detonation is bright enough to show the land for a few seconds.
+  holdLandLight('supernova', 0.5 * bloom)
   const collapsedCore = ignition * collapse * (1 - vanish)
   const baseStar = (1 - ignition) * presence
   const maxShell = Math.max(17, Math.min(31, width * 0.018))

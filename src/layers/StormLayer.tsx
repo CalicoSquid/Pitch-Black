@@ -1,10 +1,11 @@
-import { seededFrac, clamp01, smoothStep, smoothPulse, fbm2D, drawDistantDepth } from '../world/distantLandscape'
+import { seededFrac, clamp01, smoothStep, smoothPulse, fbm2D } from '../world/distantLandscape'
 import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../rendering/canvasBudget'
 import { useEffect, useRef } from 'react'
 import type { Scene } from '../types'
 import { loadPitchAudioAsset } from '../audio/audioAssets'
 import { setContinuousAudioTarget, getPitchAudio, getPitchAudioOutput, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { usePitchAudioReadyNonce } from '../audio/usePitchAudioReadyNonce'
+import { lightTheLand } from '../world/landLight'
 import { publishLightningFlash, publishLightningGroundStrike, publishLightningIgnition } from '../world/lightningSignal'
 import {
   ensureWorld,
@@ -587,6 +588,8 @@ export function StormLayer({
     const triggerDepthReveal = (time: number, ambient = false) => {
       depthRevealStarted = time
       depthRevealPower = ambient ? 0.82 + Math.random() * 0.16 : 0.72 + Math.random() * 0.22
+      // The land layer draws the reveal, so every light shows the same place.
+      lightTheLand('lightning', depthRevealPower)
 
       if (!ambient) return
 
@@ -862,7 +865,6 @@ export function StormLayer({
         ctx.fillRect(0, 0, width, height)
       }
 
-      if (depthReveal > 0.001) drawDistantDepth(ctx, width, height, depthReveal * visualMix)
       stormSignal.flash = flash * stormMix
 
       if (time < boltUntil && boltPaths.length > 0) {

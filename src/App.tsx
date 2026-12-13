@@ -21,6 +21,8 @@ import { warmPitchAudioBank } from './audio/audioAssets'
 import { useIdleControls } from './hooks/useIdleControls'
 import { FirefliesLayer } from './layers/FirefliesLayer'
 import { GlobalMoon } from './layers/GlobalMoon'
+import { NightLandLayer } from './layers/NightLandLayer'
+import { useElementsTest, useHorizonTest, useRevealTest } from './ui/useElementsTest'
 import { StormLayer } from './layers/StormLayer'
 import { WaterLifeLayer } from './layers/WaterLifeLayer'
 import { RareGroundEventLayer, RareSkyEventLayer } from './layers/RareEventLayers'
@@ -56,7 +58,7 @@ type WakeLockNavigator = Navigator & {
   }
 }
 
-type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles'
+type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon'
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
@@ -87,7 +89,7 @@ function isUntouchedOldOpening(saved: Partial<PitchPreferences>) {
 function readVisualTestMode(): VisualTestMode | null {
   if (typeof window === 'undefined') return null
   const test = new URLSearchParams(window.location.search).get('test')
-  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' ? test : null
+  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' ? test : null
 }
 
 function readLanternTestOptions() {
@@ -251,6 +253,9 @@ function App() {
   const [testEventId, setTestEventId] = useState(51_100)
   const [completedLanternOwlId, setTestLanternOwlId] = useState<number | null>(null)
   const [testSnowActive, setTestSnowActive] = useState(testMode === 'snow-fade')
+  const elementsScene = useElementsTest(testMode === 'elements')
+  useRevealTest(testMode === 'reveal')
+  useHorizonTest(testMode === 'horizon')
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null)
   const wakeLockOwnersRef = useRef(new Set<'manual' | 'alarm'>())
   const entryWorldClaimedRef = useRef(entryMode !== 'rain')
@@ -853,7 +858,7 @@ function App() {
     ? { moon: false, storm: false, fireflies: false }
     : testMode === 'storm'
       ? { moon: true, storm: true, fireflies: false }
-    : testMode === 'moon-veil'
+    : testMode === 'moon-veil' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon'
       ? { moon: true, storm: false, fireflies: false }
     : testMode === 'train' || testMode === 'lantern'
       ? { moon: true, storm: testMode === 'lantern' && lanternTest.reaction === 'lightning', fireflies: false }
@@ -864,13 +869,15 @@ function App() {
     : testMode === 'owl' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'night' || testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'meteor' || testMode === 'meteor-shower'
       ? { moon: false, storm: false, fireflies: false }
       : normalDisplayLayers
-  const displayScene: Scene = testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'lotus' || testMode === 'bubbles'
+  const displayScene: Scene = testMode === 'elements'
+    ? elementsScene
+    : testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'lotus' || testMode === 'bubbles'
     ? 'rain'
     : testMode === 'snow-fade'
       ? (testSnowActive ? 'snow' : 'calm')
       : testMode === 'lantern'
         ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' ? 'rain' : 'calm'))
-        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower'
+        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon'
           ? 'calm'
           : scene
   const testFogEvent: RareEventState | null = testMode === 'fog'
@@ -950,7 +957,7 @@ function App() {
       onPointerUp={handleWorldPointerUp}
     >
       <div className="scene-layer">
-        {(aliveRuntimeOn || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'lantern') && <AliveNightSky phase={testMode === 'train' || testMode === 'lantern' ? 'calm' : alivePhase} />}
+        {(aliveRuntimeOn || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || (testMode === 'elements' && elementsScene === 'calm')) && <AliveNightSky phase={testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' ? 'calm' : alivePhase} />}
         {worldEventsActive && aliveRareEvents.filter((event) => event.kind !== 'ground-fog').map((event) => (
           <RareSkyEventLayer
             key={`alive-rare-sky-${event.kind}-${event.id}-${event.replay ?? 0}`}
@@ -981,6 +988,7 @@ function App() {
           />
         )}
         <GlobalMoon visible={displayLayers.moon} halo={worldEventsActive && displayLayers.moon && moonHalo} />
+        <NightLandLayer visible={displayScene !== 'black'} moonVisible={displayLayers.moon} scene={displayScene} forceGlimpse={testMode === 'land' || testMode === 'elements'} />
         {worldEventsActive && ambientLifeEvents.map((event) => (
           <AmbientLifeLayer
             key={`ambient-life-${event.kind}-${event.id}-${event.replay ?? 0}`}

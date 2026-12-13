@@ -1,4 +1,5 @@
 import { worldBaseY } from './worldState'
+import { worldClock } from './worldClock'
 
 export function seededFrac(seed: number) {
   const n = Math.sin(seed * 127.1 + 311.7) * 43758.5453123
@@ -54,230 +55,588 @@ export function fbm2D(x: number, y: number, seed: number) {
   return total / normalizer
 }
 
+/*
+ * The hidden land: one place, the same for everyone, that light reveals.
+ *
+ * Far back, a mountain range with snow on its peaks, highest at the sides and
+ * opening into a valley under the moon. In front, forested hills with mist
+ * lying between them. Then the near shore: a dense dark forest, a headland
+ * with one great old tree, a small cabin, and a lake in front of it all that
+ * mirrors the whole world when it is lit.
+ *
+ * Geometry is computed once per screen size and cached. A fully lit picture
+ * (night or dawn) is rendered once into an offscreen canvas, so a lightning
+ * flash only fades that picture in and costs next to nothing.
+ */
 
+export type LandLayer = 'far' | 'mid' | 'near'
 
-function ridgeFeature(nx: number, center: number, halfWidth: number, amplitude: number) {
-  const distance = Math.abs(nx - center) / Math.max(0.001, halfWidth)
-  if (distance >= 1) return 0
-  return amplitude * smoothStep(1 - distance)
+function bump(nx: number, centre: number, width: number, amplitude: number) {
+  const d = (nx - centre) / width
+  return amplitude * Math.exp(-d * d)
 }
 
-export function distantRidgeY(x: number, width: number, height: number, layer: 'far' | 'mid' | 'near') {
-  const nx = x / Math.max(1, width)
-
-  // The noise is deliberately restrained. A few broad, fixed landforms do most
-  // of the composition work so the horizon reads as geography rather than as a
-  // uniformly noisy waveform when dawn reveals it for several minutes.
+/** Ground line of a layer (no trees), as a fraction of height. */
+function groundNorm(layer: LandLayer, nx: number) {
   if (layer === 'far') {
-    const broad = fbm2D(nx * 1.08 + 2.4, 3.1, 143.7)
-    const detail = fbm2D(nx * 2.9 + 6.8, 1.9, 211.3)
-    const composed =
-      ridgeFeature(nx, 0.17, 0.31, -0.017) +
-      ridgeFeature(nx, 0.49, 0.24, 0.006) +
-      ridgeFeature(nx, 0.81, 0.28, -0.014) +
-      ridgeFeature(nx, 0.36, 0.085, -0.004) +
-      ridgeFeature(nx, 0.61, 0.075, -0.003)
-    return height * (0.650 + broad * 0.011 + detail * 0.0045 + composed)
+    // Massifs at both sides, a low saddle under the moon.
+    const envelope = 0.735
+      - bump(nx, 0.09, 0.13, 0.205)
+      - bump(nx, 0.25, 0.09, 0.115)
+      - bump(nx, 0.37, 0.06, 0.045)
+      - bump(nx, 0.66, 0.07, 0.07)
+      - bump(nx, 0.81, 0.10, 0.24)
+      - bump(nx, 0.95, 0.07, 0.15)
+    const mountain = clamp01((0.735 - envelope) / 0.18)
+    // Ridged noise sharpens the peaks into crags; only where it is mountainous.
+    const ridged = 1 - Math.abs(fbm2D(nx * 11 + 3.7, 1.9, 901.3))
+    const crag = Math.pow(ridged, 3) * 0.05 * mountain
+    const grit = fbm2D(nx * 38 + 1.1, 4.2, 77.7) * 0.006 * mountain
+    return envelope - crag - grit
   }
-
   if (layer === 'mid') {
-    const broad = fbm2D(nx * 1.42 + 5.9, 2.5, 317.9)
-    const detail = fbm2D(nx * 4.3 + 1.2, 6.4, 401.6)
-    const composed =
-      ridgeFeature(nx, 0.30, 0.22, -0.020) +
-      ridgeFeature(nx, 0.58, 0.20, 0.006) +
-      ridgeFeature(nx, 0.77, 0.18, -0.011) +
-      ridgeFeature(nx, 0.12, 0.10, -0.004) +
-      ridgeFeature(nx, 0.44, 0.085, 0.003) +
-      ridgeFeature(nx, 0.90, 0.095, -0.005)
-    return height * (0.708 + broad * 0.014 + detail * 0.006 + composed)
+    return 0.742
+      - bump(nx, 0.03, 0.10, 0.035)
+      - bump(nx, 0.30, 0.13, 0.04)
+      - bump(nx, 0.70, 0.14, 0.05)
+      - bump(nx, 0.97, 0.08, 0.03)
+      + fbm2D(nx * 4.2 + 8.8, 2.2, 317.9) * 0.008
   }
-
-  const broad = fbm2D(nx * 1.72 + 8.7, 2.1, 517.3)
-  const detail = fbm2D(nx * 5.1 + 4.2, 4.6, 611.8)
-  const composed =
-    ridgeFeature(nx, 0.20, 0.16, -0.014) +
-    ridgeFeature(nx, 0.43, 0.17, 0.005) +
-    ridgeFeature(nx, 0.66, 0.19, -0.013) +
-    ridgeFeature(nx, 0.88, 0.13, 0.004) +
-    ridgeFeature(nx, 0.31, 0.07, -0.004) +
-    ridgeFeature(nx, 0.53, 0.065, 0.0035) +
-    ridgeFeature(nx, 0.79, 0.075, -0.005)
-  return height * (0.763 + broad * 0.017 + detail * 0.007 + composed)
+  // Near shore: low, with a headland on the left that carries the great tree.
+  return 0.797
+    - bump(nx, 0.17, 0.06, 0.03)
+    - bump(nx, 0.88, 0.07, 0.018)
+    + fbm2D(nx * 6.1 + 2.4, 5.1, 611.8) * 0.004
 }
 
-function drawConifer(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  baseY: number,
-  height: number,
-  width: number,
-  lean: number,
-  alpha: number,
-  shapeSeed: number,
-) {
-  const topX = x + lean * height * 0.09
-  const leftBias = 0.88 + seededFrac(shapeSeed + 1.7) * 0.22
-  const rightBias = 0.88 + seededFrac(shapeSeed + 4.3) * 0.22
-  const crownTuck = 0.82 + seededFrac(shapeSeed + 8.1) * 0.14
-  const lowerSpread = 0.90 + seededFrac(shapeSeed + 11.6) * 0.16
-
-  ctx.save()
-  ctx.fillStyle = `rgba(0, 1, 2, ${alpha})`
-  ctx.beginPath()
-  ctx.moveTo(topX, baseY - height)
-  // Uneven branch shelves keep these tiny silhouettes from reading like the same
-  // icon stamped along the ridge, while remaining a single inexpensive path.
-  ctx.lineTo(x - width * 0.20 * leftBias, baseY - height * 0.80)
-  ctx.lineTo(x - width * 0.12, baseY - height * 0.72)
-  ctx.lineTo(x - width * 0.48 * leftBias, baseY - height * 0.59)
-  ctx.lineTo(x - width * 0.20, baseY - height * 0.55)
-  ctx.lineTo(x - width * 0.70 * leftBias * crownTuck, baseY - height * 0.39)
-  ctx.lineTo(x - width * 0.28, baseY - height * 0.34)
-  ctx.lineTo(x - width * 0.96 * leftBias * lowerSpread, baseY - height * 0.17)
-  ctx.lineTo(x - width * 0.16, baseY - height * 0.13)
-  ctx.lineTo(x - width * 0.07, baseY + 0.8)
-  ctx.lineTo(x + width * 0.07, baseY + 0.8)
-  ctx.lineTo(x + width * 0.15, baseY - height * 0.13)
-  ctx.lineTo(x + width * 0.91 * rightBias * lowerSpread, baseY - height * 0.19)
-  ctx.lineTo(x + width * 0.26, baseY - height * 0.34)
-  ctx.lineTo(x + width * 0.66 * rightBias * crownTuck, baseY - height * 0.42)
-  ctx.lineTo(x + width * 0.18, baseY - height * 0.56)
-  ctx.lineTo(x + width * 0.43 * rightBias, baseY - height * 0.62)
-  ctx.lineTo(x + width * 0.11, baseY - height * 0.73)
-  ctx.lineTo(x + width * 0.22 * rightBias, baseY - height * 0.81)
-  ctx.closePath()
-  ctx.fill()
-  ctx.restore()
+type Geometry = {
+  width: number
+  height: number
+  /** Top of each layer (ground plus forest) per pixel column. */
+  top: Record<LandLayer, Float32Array>
+  /** Ground under the trees per pixel column. */
+  ground: Record<LandLayer, Float32Array>
+  lakeTop: number
+  greatTree: { x: number; y: number; size: number }
+  cabin: { x: number; y: number; size: number }
+  waterfall: { x: number; top: number; bottom: number }
 }
 
-export function drawDistantDepth(ctx: CanvasRenderingContext2D, width: number, height: number, power: number, dawn = false) {
-  const reveal = smoothStep(clamp01(power))
-  if (reveal < 0.002) return
+let geometry: Geometry | null = null
 
-  const foregroundY = worldBaseY(height)
-  const landscapeFloor = Math.max(height * 0.79, foregroundY - 7)
-  const shortLandscape = width > height * 1.35 && height <= 520
-
-  ctx.save()
-
-  // Keep the reveal concentrated around the horizon so the eye reads newly
-  // discovered space, not a second generic lightning wash.
-  const horizonGlow = ctx.createLinearGradient(0, height * 0.47, 0, foregroundY)
-  if (dawn) {
-    horizonGlow.addColorStop(0, 'rgba(198, 126, 99, 0)')
-    horizonGlow.addColorStop(0.38, `rgba(198, 126, 99, ${0.018 * reveal})`)
-    horizonGlow.addColorStop(0.70, `rgba(222, 157, 113, ${0.055 * reveal})`)
-    horizonGlow.addColorStop(1, `rgba(104, 76, 79, ${0.012 * reveal})`)
-  } else {
-    horizonGlow.addColorStop(0, 'rgba(153, 170, 183, 0)')
-    horizonGlow.addColorStop(0.35, `rgba(153, 170, 183, ${0.028 * reveal})`)
-    horizonGlow.addColorStop(0.66, `rgba(176, 191, 202, ${0.110 * reveal})`)
-    horizonGlow.addColorStop(1, `rgba(144, 159, 171, ${0.022 * reveal})`)
-  }
-  ctx.fillStyle = horizonGlow
-  ctx.fillRect(0, height * 0.46, width, Math.max(1, foregroundY - height * 0.46))
-
-  const drawRidge = (layer: 'far' | 'mid' | 'near', step: number, fill: string) => {
-    const points: Array<{ x: number; y: number }> = []
-    for (let x = 0; x <= width + step; x += step) {
-      const px = Math.min(width, x)
-      points.push({ x: px, y: distantRidgeY(px, width, height, layer) })
-      if (px === width) break
-    }
-
-    ctx.beginPath()
-    ctx.moveTo(0, landscapeFloor)
-    if (points.length > 0) {
-      ctx.lineTo(points[0].x, points[0].y)
-      for (let i = 1; i < points.length; i++) {
-        const previous = points[i - 1]
-        const current = points[i]
-        const midX = (previous.x + current.x) * 0.5
-        const midY = (previous.y + current.y) * 0.5
-        ctx.quadraticCurveTo(previous.x, previous.y, midX, midY)
+function forest(ground: Float32Array, width: number, height: number, layer: 'mid' | 'near') {
+  const top = Float32Array.from(ground)
+  const scale = Math.max(0.55, Math.min(1.3, height / 1080))
+  const seed = layer === 'mid' ? 41.7 : 83.9
+  const spacing = layer === 'mid' ? 5 : 7
+  let x = 0
+  let i = 0
+  while (x < width + 30) {
+    const nx = x / Math.max(1, width)
+    // Woods come and go: clearings where the noise dips.
+    const density = fbm2D(nx * (layer === 'mid' ? 3.2 : 4.6) + seed, 1.7, seed * 3.1)
+    const present = density > (layer === 'mid' ? -0.28 : -0.12)
+    if (present) {
+      const tall = layer === 'mid' ? 7 + seededFrac(seed + i * 1.37) * 11 : 12 + seededFrac(seed + i * 1.37) * 18
+      const h = tall * scale * (0.75 + Math.max(0, density) * 0.7)
+      const deciduous = layer === 'near' && seededFrac(seed + i * 4.1) < 0.22
+      const half = h * (deciduous ? 0.42 : 0.26 + seededFrac(seed + i * 2.3) * 0.1)
+      const xi = Math.round(x)
+      const base = ground[Math.max(0, Math.min(width, xi))]
+      for (let px = Math.max(0, Math.floor(x - half)); px <= Math.min(width, Math.ceil(x + half)); px++) {
+        const d = Math.abs(px - x) / half
+        if (d > 1) continue
+        const rise = deciduous ? Math.sqrt(1 - d * d) * 0.8 + 0.2 * (1 - d) : Math.pow(1 - d, 1.15)
+        const y = base - h * rise
+        if (y < top[px]) top[px] = y
       }
-      const last = points[points.length - 1]
-      ctx.lineTo(last.x, last.y)
     }
-    ctx.lineTo(width, landscapeFloor)
+    x += spacing * scale * (0.6 + seededFrac(seed + i * 7.9) * 0.9)
+    i++
+  }
+  return top
+}
+
+function buildGeometry(width: number, height: number): Geometry {
+  const columns = Math.ceil(width) + 1
+  const make = (layer: LandLayer) => {
+    const g = new Float32Array(columns)
+    for (let x = 0; x < columns; x++) g[x] = groundNorm(layer, x / Math.max(1, width)) * height
+    return g
+  }
+  const ground = { far: make('far'), mid: make('mid'), near: make('near') }
+  const top = {
+    far: ground.far,
+    mid: forest(ground.mid, width, height, 'mid'),
+    near: forest(ground.near, width, height, 'near'),
+  }
+  const base = worldBaseY(height)
+  const lakeTop = Math.min(base - 8, height * 0.806)
+  const scale = Math.max(0.55, Math.min(1.3, height / 1080))
+  const treeX = Math.round(width * 0.17)
+  // The waterfall falls down the steepest face of the right-hand massif.
+  let fallX = Math.round(width * 0.75)
+  let steepest = 0
+  for (let x = Math.round(width * 0.7); x < width * 0.78; x++) {
+    const slope = ground.far[x] - ground.far[x - 2]
+    if (slope > steepest) { steepest = slope; fallX = x }
+  }
+  return {
+    width,
+    height,
+    top,
+    ground,
+    lakeTop,
+    greatTree: { x: treeX, y: ground.near[treeX] + 1, size: 104 * scale },
+    cabin: { x: Math.round(width * 0.705), y: ground.near[Math.round(width * 0.705)] + 1, size: 14 * scale },
+    waterfall: { x: fallX, top: ground.far[fallX] + (ground.mid[fallX] - ground.far[fallX]) * 0.35, bottom: ground.mid[fallX] - 2 * scale },
+  }
+}
+
+function geometryFor(width: number, height: number) {
+  if (!geometry || geometry.width !== width || geometry.height !== height) geometry = buildGeometry(width, height)
+  return geometry
+}
+
+/** Top of a layer (including its forest) at x. */
+export function distantRidgeY(x: number, width: number, height: number, layer: LandLayer) {
+  const g = geometryFor(width, height)
+  return g.top[layer][Math.max(0, Math.min(g.top[layer].length - 1, Math.round(x)))]
+}
+
+/** The lake's surface: level, at the foot of the near shore. */
+export function lakeTopY(width: number, height: number) {
+  return geometryFor(width, height).lakeTop
+}
+
+function layerPath(ctx: CanvasRenderingContext2D, line: Float32Array, width: number, floor: number) {
+  ctx.beginPath()
+  ctx.moveTo(0, floor)
+  for (let x = 0; x < line.length; x += 2) ctx.lineTo(x, line[x])
+  ctx.lineTo(width, line[line.length - 1])
+  ctx.lineTo(width, floor)
+  ctx.closePath()
+}
+
+/** The great old tree on the headland: a broad, gnarled crown on a leaning trunk. */
+function greatTreePath(ctx: CanvasRenderingContext2D, tree: Geometry['greatTree']) {
+  const { x, y, size } = tree
+  ctx.beginPath()
+  // Trunk, thick at the root, leaning a little toward the water.
+  ctx.moveTo(x - size * 0.09, y)
+  ctx.quadraticCurveTo(x - size * 0.03, y - size * 0.22, x - size * 0.02, y - size * 0.42)
+  ctx.lineTo(x + size * 0.06, y - size * 0.42)
+  ctx.quadraticCurveTo(x + size * 0.05, y - size * 0.2, x + size * 0.12, y)
+  ctx.closePath()
+  // Two big limbs forking from the trunk into the crown.
+  const limbs: Array<[number, number, number]> = [[-0.3, -0.68, 0.06], [0.28, -0.72, 0.055], [0.02, -0.78, 0.05]]
+  for (const [dx, dy, w] of limbs) {
+    ctx.moveTo(x - size * 0.01, y - size * 0.38)
+    ctx.quadraticCurveTo(x + size * dx * 0.3, y + size * dy * 0.75, x + size * dx, y + size * dy)
+    ctx.lineTo(x + size * (dx + w), y + size * (dy + w * 0.4))
+    ctx.quadraticCurveTo(x + size * dx * 0.3 + size * w, y + size * dy * 0.7, x + size * 0.07, y - size * 0.36)
     ctx.closePath()
-    ctx.fillStyle = fill
+  }
+  // Crown: many small overlapping clumps over a broad, uneven dome, denser in
+  // the middle, broken at the edges so the sky shows through in places.
+  for (let leaf = 0; leaf < 120; leaf++) {
+    const u = seededFrac(leaf * 1.913 + 0.37) * 2 - 1
+    const v = seededFrac(leaf * 2.717 + 0.91)
+    const dome = Math.sqrt(Math.max(0, 1 - u * u))
+    // An old oak: a broad, tall, lumpy crown, slightly lopsided to the left.
+    const cx = x + size * (-0.03 + u * 0.56)
+    const cy = y - size * (0.56 + dome * (0.12 + v * 0.42)) + size * 0.05 * Math.sin(u * 5 + v * 4)
+    const big = seededFrac(leaf * 3.31 + 2.2)
+    const r = size * (0.05 + big * big * 0.11) * (0.6 + dome * 0.55)
+    ctx.moveTo(cx + r * 1.15, cy)
+    ctx.ellipse(cx, cy, r * 1.15, r, 0, 0, Math.PI * 2)
+  }
+  // A bare branch reaching out over the water: where the owl sits.
+  ctx.moveTo(x + size * 0.05, y - size * 0.5)
+  ctx.quadraticCurveTo(x + size * 0.45, y - size * 0.56, x + size * 0.78, y - size * 0.47)
+  ctx.lineTo(x + size * 0.78, y - size * 0.462)
+  ctx.quadraticCurveTo(x + size * 0.45, y - size * 0.535, x + size * 0.05, y - size * 0.475)
+  ctx.closePath()
+}
+
+/** A small cabin with a pitched roof and a chimney. Nobody is ever seen. */
+function cabinPath(ctx: CanvasRenderingContext2D, cabin: Geometry['cabin']) {
+  const { x, y, size } = cabin
+  ctx.beginPath()
+  ctx.moveTo(x - size, y)
+  ctx.lineTo(x - size, y - size * 0.8)
+  ctx.lineTo(x - size * 1.15, y - size * 0.8)
+  ctx.lineTo(x, y - size * 1.55)
+  ctx.lineTo(x + size * 1.15, y - size * 0.8)
+  ctx.lineTo(x + size, y - size * 0.8)
+  ctx.lineTo(x + size, y)
+  ctx.closePath()
+  ctx.rect(x + size * 0.45, y - size * 1.6, size * 0.26, size * 0.55)
+}
+
+/** Black land: hides the stars behind it and nothing else. */
+export function drawLandSilhouette(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const g = geometryFor(width, height)
+  const base = worldBaseY(height)
+  ctx.fillStyle = '#000'
+  for (const layer of ['far', 'mid', 'near'] as const) {
+    layerPath(ctx, g.top[layer], width, base + 2)
     ctx.fill()
   }
+  greatTreePath(ctx, g.greatTree)
+  ctx.fill()
+  cabinPath(ctx, g.cabin)
+  ctx.fill()
+  ctx.fillRect(0, g.lakeTop, width, base - g.lakeTop + 2)
+}
 
-  const farReveal = smoothStep(clamp01((reveal - 0.16) / 0.84))
-  const midReveal = smoothStep(clamp01((reveal - 0.06) / 0.94))
+type Palette = {
+  sky: [number, number, number, number]
+  far: [string, string]
+  snow: string
+  mid: string
+  near: string
+  mist: string
+  rim: string
+  fall: string
+  mirror: number
+}
 
-  if (farReveal > 0.01) {
-    drawRidge('far', Math.max(8, width / 110), dawn ? 'rgb(54, 39, 45)' : `rgba(28, 33, 37, ${0.16 * farReveal})`)
+const NIGHT: Palette = {
+  sky: [150, 166, 182, 0.16],
+  far: ['rgb(58, 66, 77)', 'rgb(24, 29, 35)'],
+  snow: 'rgba(214, 224, 236, 0.5)',
+  mid: 'rgb(13, 17, 21)',
+  near: 'rgb(2, 3, 4)',
+  mist: '170, 186, 202',
+  rim: '196, 212, 232',
+  fall: 'rgba(206, 218, 230, 0.22)',
+  mirror: 0.62,
+}
+
+const DAWN: Palette = {
+  sky: [222, 157, 113, 0.18],
+  far: ['rgb(92, 62, 70)', 'rgb(48, 36, 44)'],
+  snow: 'rgba(255, 196, 172, 0.55)',
+  mid: 'rgb(26, 24, 31)',
+  near: 'rgb(5, 8, 11)',
+  mist: '226, 168, 140',
+  rim: '255, 190, 160',
+  fall: 'rgba(255, 214, 190, 0.2)',
+  mirror: 0.7,
+}
+
+function renderLit(ctx: CanvasRenderingContext2D, width: number, height: number, palette: Palette, snow: number) {
+  const g = geometryFor(width, height)
+  const base = worldBaseY(height)
+  const scale = Math.max(0.55, Math.min(1.3, height / 1080))
+  let peak = height
+  for (let x = 0; x < g.top.far.length; x++) peak = Math.min(peak, g.top.far[x])
+
+  // Sky light gathered behind the range.
+  const [r, gg, b, a] = palette.sky
+  const sky = ctx.createLinearGradient(0, peak - height * 0.12, 0, g.lakeTop)
+  sky.addColorStop(0, `rgba(${r}, ${gg}, ${b}, 0)`)
+  sky.addColorStop(0.55, `rgba(${r}, ${gg}, ${b}, ${a * 0.55})`)
+  sky.addColorStop(1, `rgba(${r}, ${gg}, ${b}, ${a})`)
+  ctx.fillStyle = sky
+  ctx.fillRect(0, peak - height * 0.12, width, g.lakeTop - peak + height * 0.12)
+
+  // The far range, lighter with distance, snow on everything above the snowline.
+  layerPath(ctx, g.top.far, width, g.lakeTop)
+  const rock = ctx.createLinearGradient(0, peak, 0, height * 0.74)
+  rock.addColorStop(0, palette.far[0])
+  rock.addColorStop(1, palette.far[1])
+  ctx.fillStyle = rock
+  ctx.fill()
+  ctx.save()
+  ctx.clip()
+  // Moonlight: the moon hangs over the valley, so slopes falling toward it
+  // catch a cold sheen and slopes turned away sink into shadow. Every crest
+  // keeps a thin rim of light.
+  const moonX = width / 2
+  const far = g.top.far
+  // How squarely each column faces the moon, smoothed across whole slopes so
+  // light falls on faces, not stripes.
+  const k = Math.max(4, Math.round(14 * scale))
+  const raw = new Float32Array(far.length)
+  for (let x = 0; x < far.length; x++) {
+    const slope = (far[Math.min(far.length - 1, x + k)] - far[Math.max(0, x - k)]) / (2 * k)
+    raw[x] = slope * Math.sign(moonX - x) * 1.6
   }
-  if (midReveal > 0.01) {
-    drawRidge('mid', Math.max(7, width / 130), dawn ? 'rgb(26, 25, 32)' : `rgba(13, 16, 19, ${0.30 * midReveal})`)
+  const facingAt = new Float32Array(far.length)
+  const radius = Math.round(30 * scale)
+  let sum = 0
+  for (let x = -radius; x < far.length + radius; x++) {
+    sum += raw[Math.min(far.length - 1, Math.max(0, x + radius))] - raw[Math.min(far.length - 1, Math.max(0, x - radius - 1))]
+    if (x >= 0 && x < far.length) facingAt[x] = Math.max(-1, Math.min(1, sum / (2 * radius + 1)))
   }
-  drawRidge('near', Math.max(6, width / 150), dawn ? 'rgb(5, 9, 12)' : `rgba(1, 2, 3, ${0.90 * reveal})`)
-
-  // Add a very subtle atmospheric shelf between the two most distant bands so the
-  // reveal feels like depth receding into darkness rather than one flat backdrop.
-  if (farReveal > 0.01) {
-    const haze = ctx.createLinearGradient(0, height * 0.56, 0, height * 0.79)
-    if (dawn) {
-      haze.addColorStop(0, `rgba(220, 158, 122, ${0.020 * farReveal})`)
-      haze.addColorStop(0.50, `rgba(154, 112, 108, ${0.014 * farReveal})`)
-      haze.addColorStop(1, 'rgba(105, 93, 103, 0)')
-    } else {
-      haze.addColorStop(0, `rgba(190, 200, 208, ${0.014 * farReveal})`)
-      haze.addColorStop(0.55, `rgba(145, 158, 170, ${0.010 * farReveal})`)
-      haze.addColorStop(1, 'rgba(145, 158, 170, 0)')
+  // Painted unfiltered into a scratch canvas, then laid over the rock once,
+  // blurred, so neighbouring columns melt together.
+  const ratio = ctx.canvas.width / width
+  const light = document.createElement('canvas')
+  light.width = ctx.canvas.width
+  light.height = ctx.canvas.height
+  const l = light.getContext('2d')
+  if (l) {
+    l.scale(ratio, ratio)
+    for (let x = 0; x < far.length; x += 2) {
+      const facing = facingAt[x]
+      const y = far[x]
+      if (facing > 0) {
+        const reach = (40 + facing * 110) * scale
+        const sheen = l.createLinearGradient(0, y, 0, y + reach)
+        sheen.addColorStop(0, `rgba(${palette.rim}, ${0.08 + facing * 0.14})`)
+        sheen.addColorStop(1, `rgba(${palette.rim}, 0)`)
+        l.fillStyle = sheen
+        l.fillRect(x, y, 2.5, reach)
+      } else {
+        const reach = (60 - facing * 160) * scale
+        const shade = l.createLinearGradient(0, y + 6 * scale, 0, y + reach)
+        shade.addColorStop(0, `rgba(0, 0, 0, ${-facing * 0.26})`)
+        shade.addColorStop(1, 'rgba(0, 0, 0, 0)')
+        l.fillStyle = shade
+        l.fillRect(x, y + 6 * scale, 2.5, reach)
+      }
     }
-    ctx.fillStyle = haze
-    ctx.fillRect(0, height * 0.55, width, foregroundY - height * 0.55)
+    ctx.filter = `blur(${(6 * scale).toFixed(1)}px)`
+    ctx.drawImage(light, 0, 0, width, height)
   }
+  ctx.filter = 'none'
+  // Snow caps follow the crest and reach further down the high peaks, with a
+  // ragged lower edge; three stacked passes give a soft, uneven fade.
+  const snowline = height * 0.62
+  const snowDepth = (x: number) => {
+    const y = g.top.far[x]
+    if (y > snowline) return 0
+    const reach = (snowline - y) * 0.55 + 6 * scale
+    const ragged = fbm2D(x * 0.018 + 2.2, 6.1, 51.1) * 0.5 + 0.5
+    const gully = Math.pow(fbm2D(x * 0.06 + 9.4, 1.2, 12.4) * 0.5 + 0.5, 2)
+    return reach * (0.35 + ragged * 0.75) * (0.55 + gully * 0.9)
+  }
+  // Blurred: the lit picture is drawn once and cached, so this is cheap.
+  ctx.filter = `blur(${(2.2 * scale).toFixed(1)}px)`
+  for (const [fraction, alpha] of [[1, 0.3], [0.6, 0.4]] as const) {
+    ctx.beginPath()
+    ctx.moveTo(0, g.top.far[0])
+    for (let x = 0; x < g.top.far.length; x += 2) ctx.lineTo(x, g.top.far[x] - 1)
+    for (let x = g.top.far.length - 1; x >= 0; x -= 2) ctx.lineTo(x, g.top.far[x] + snowDepth(x) * fraction)
+    ctx.closePath()
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = palette.snow
+    ctx.fill()
+  }
+  ctx.globalAlpha = 1
+  ctx.filter = 'none'
+  // A crisp bright edge right on the crest, where the snow catches the light.
+  ctx.beginPath()
+  for (let x = 0; x < g.top.far.length; x += 2) {
+    if (g.top.far[x] > snowline) { ctx.moveTo(x + 2, g.top.far[Math.min(g.top.far.length - 1, x + 2)] + 0.5); continue }
+    ctx.lineTo(x, g.top.far[x] + 0.5)
+  }
+  ctx.strokeStyle = palette.snow
+  ctx.lineWidth = 1
+  ctx.stroke()
+  // A soft rim of moonlight along the whole crest, glowing where it faces the moon.
+  ctx.filter = `blur(${(1.2 * scale).toFixed(1)}px)`
+  for (let x = 0; x < far.length - 4; x += 4) {
+    const facing = facingAt[x]
+    ctx.strokeStyle = `rgba(${palette.rim}, ${(0.24 + Math.max(0, facing) * 0.4).toFixed(3)})`
+    ctx.lineWidth = (1.1 + Math.max(0, facing) * 0.9) * scale
+    ctx.beginPath()
+    ctx.moveTo(x, far[x] + 0.6)
+    ctx.lineTo(x + 4, far[x + 4] + 0.6)
+    ctx.stroke()
+  }
+  ctx.filter = 'none'
+  // (Ridgelines removed: drawn as strokes they read as cables.)
+  // The waterfall: a pale broken thread down the right-hand face, misting at its foot.
+  const fall = g.waterfall
+  const length = fall.bottom - fall.top
+  for (let step = 0; step < 1; step += 0.04) {
+    const y = fall.top + step * length
+    const x = fall.x + Math.sin(step * 9) * 1.5 * scale
+    const flicker = seededFrac(step * 91.7) < 0.25 ? 0.3 : 1
+    ctx.globalAlpha = (0.25 + step * 0.35) * flicker
+    ctx.fillStyle = palette.fall
+    ctx.fillRect(x - 0.6 * scale, y, 1.2 * scale, length * 0.03)
+  }
+  ctx.globalAlpha = 1
+  const spray = ctx.createRadialGradient(fall.x, fall.bottom, 0, fall.x, fall.bottom, 14 * scale)
+  spray.addColorStop(0, palette.fall)
+  spray.addColorStop(1, 'rgba(0, 0, 0, 0)')
+  ctx.fillStyle = spray
+  ctx.fillRect(fall.x - 14 * scale, fall.bottom - 14 * scale, 28 * scale, 28 * scale)
+  ctx.restore()
 
-  // Trees are clustered and sparse, with long empty stretches. The shape/placement
-  // is deterministic so lightning reveals the same hidden landscape each time.
-  const clumpCount = Math.max(3, Math.min(6, Math.round(width / (shortLandscape ? 250 : 220))))
-  for (let c = 0; c < clumpCount; c++) {
-    const start = width * (0.06 + seededFrac(801.3 + c * 21.2) * 0.78)
-    const span = width * (0.08 + seededFrac(877.4 + c * 17.9) * (shortLandscape ? 0.12 : 0.16))
-    const clumpLayer = 'near' as const
-    const count = 2 + Math.floor(seededFrac(992.4 + c * 9.6) * (clumpLayer === 'near' ? 4 : 3))
+  // Mist in the valley between the range and the forested hills.
+  let midTop = height
+  for (let x = 0; x < g.top.mid.length; x++) midTop = Math.min(midTop, g.top.mid[x])
+  const mistHigh = ctx.createLinearGradient(0, midTop - height * 0.05, 0, g.lakeTop)
+  mistHigh.addColorStop(0, `rgba(${palette.mist}, 0)`)
+  mistHigh.addColorStop(0.4, `rgba(${palette.mist}, 0.13)`)
+  mistHigh.addColorStop(1, `rgba(${palette.mist}, 0.04)`)
+  ctx.fillStyle = mistHigh
+  ctx.fillRect(0, midTop - height * 0.05, width, g.lakeTop - midTop + height * 0.05)
 
-    for (let i = 0; i < count; i++) {
-      const local = count === 1 ? 0.5 : i / Math.max(1, count - 1)
-      const offset = (seededFrac(1071.8 + c * 37.1 + i * 19.3) - 0.5) * span * 0.22
-      const x = Math.max(width * 0.03, Math.min(width * 0.97, start + span * local + offset))
-      const ridgeY = distantRidgeY(x, width, height, clumpLayer)
-      const heightScale = 1
-      const treeHeight = ((shortLandscape ? 8 : 11) + seededFrac(1148.3 + c * 23.8 + i * 15.6) * (shortLandscape ? 12 : 18)) * heightScale
-      const treeWidth = treeHeight * (0.18 + seededFrac(1234.6 + c * 18.4 + i * 10.1) * 0.10)
-      const lean = (seededFrac(1307.1 + c * 27.3 + i * 16.9) - 0.5) * 0.60
-      const alpha = 0.96 * reveal * (0.88 + seededFrac(1412.8 + c * 12.5 + i * 17.4) * 0.18)
-      const baseY = ridgeY
-      drawConifer(ctx, x, baseY, treeHeight, treeWidth, lean, alpha, 1501.2 + c * 53.7 + i * 17.1)
+  layerPath(ctx, g.top.mid, width, g.lakeTop)
+  ctx.fillStyle = palette.mid
+  ctx.fill()
+  // The treetops on the hills catch a faint edge of moonlight.
+  ctx.beginPath()
+  for (let x = 0; x < g.top.mid.length; x += 2) ctx.lineTo(x, g.top.mid[x] + 0.4)
+  ctx.strokeStyle = `rgba(${palette.rim}, 0.13)`
+  ctx.lineWidth = 0.9
+  ctx.stroke()
+
+  // Lower mist, lying on the water's edge in front of the hills.
+  const mistLow = ctx.createLinearGradient(0, g.lakeTop - height * 0.045, 0, g.lakeTop)
+  mistLow.addColorStop(0, `rgba(${palette.mist}, 0)`)
+  mistLow.addColorStop(1, `rgba(${palette.mist}, 0.09)`)
+  ctx.fillStyle = mistLow
+  ctx.fillRect(0, g.lakeTop - height * 0.045, width, height * 0.045)
+
+  layerPath(ctx, g.top.near, width, g.lakeTop + 0.5)
+  ctx.fillStyle = palette.near
+  ctx.fill()
+  greatTreePath(ctx, g.greatTree)
+  ctx.fill()
+  cabinPath(ctx, g.cabin)
+  ctx.fill()
+
+  // Fresh snow dusts the forest tops.
+  if (snow > 0.05) {
+    ctx.strokeStyle = `rgba(214, 224, 236, ${(0.22 * snow).toFixed(3)})`
+    ctx.lineWidth = 1.2
+    for (const layer of ['mid', 'near'] as const) {
+      ctx.beginPath()
+      const line = g.top[layer]
+      ctx.moveTo(0, line[0] + 0.6)
+      for (let x = 2; x < line.length; x += 2) ctx.lineTo(x, line[x] + 0.6)
+      ctx.stroke()
     }
   }
 
-  // A handful of isolated sentinels stop the treeline from reading as neat clusters.
-  const solitaryCount = shortLandscape ? 2 : 3
-  for (let i = 0; i < solitaryCount; i++) {
-    const x = width * (0.10 + seededFrac(1612.4 + i * 41.7) * 0.80)
-    const layer = 'near' as const
-    const ridgeY = distantRidgeY(x, width, height, layer)
-    const treeHeight = (shortLandscape ? 15 : 21) * (0.86 + seededFrac(1755.7 + i * 15.3) * 0.28)
-    const treeWidth = treeHeight * (0.18 + seededFrac(1833.9 + i * 12.2) * 0.08)
-    const lean = (seededFrac(1884.2 + i * 19.4) - 0.5) * 0.46
-    const alpha = 0.92 * reveal
-    drawConifer(ctx, x, ridgeY, treeHeight, treeWidth, lean, alpha, 1951.4 + i * 61.3)
+  // The lake: the whole lit world upside down, broken into ripples, darker
+  // toward us.
+  const depth = base - g.lakeTop
+  if (depth > 4) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, g.lakeTop, width, depth + 2)
+    ctx.clip()
+    ctx.fillStyle = '#000'
+    ctx.fillRect(0, g.lakeTop, width, depth + 2)
+    const source = ctx.canvas
+    const ratio = source.width / width
+    // Flip and squash the whole world above the shore in one smooth scaled
+    // draw (no row aliasing), softened, then lay it into the water in thin
+    // rows that drift gently sideways like slow swell.
+    const top = Math.max(0, peak - height * 0.02)
+    const mirror = document.createElement('canvas')
+    mirror.width = source.width
+    mirror.height = Math.max(1, Math.round(depth * ratio))
+    const m = mirror.getContext('2d')
+    if (m) {
+      m.filter = `blur(${(0.9 * ratio * scale).toFixed(1)}px)`
+      m.translate(0, mirror.height)
+      m.scale(1, -1)
+      m.drawImage(source, 0, top * ratio, source.width, (g.lakeTop - 1 - top) * ratio, 0, 0, mirror.width, mirror.height)
+      for (let y = 0; y < depth; y += 1) {
+        const v = y / depth
+        const wobble = Math.sin(y * 0.21 + 1.3) * (0.4 + v * 2.2) + Math.sin(y * 0.67 + 0.4) * (0.3 + v * 0.8)
+        const streak = 0.82 + 0.18 * Math.sin(y * 0.9 + Math.sin(y * 0.13) * 3)
+        ctx.globalAlpha = palette.mirror * (1 - v * 0.55) * streak
+        ctx.drawImage(mirror, 0, y * ratio, mirror.width, ratio, wobble, g.lakeTop + y, width, 1)
+      }
+    }
+    ctx.globalAlpha = 1
+    ctx.filter = 'none'
+    const shade = ctx.createLinearGradient(0, g.lakeTop, 0, base)
+    shade.addColorStop(0, 'rgba(0, 0, 0, 0.05)')
+    shade.addColorStop(1, 'rgba(0, 0, 0, 0.55)')
+    ctx.fillStyle = shade
+    ctx.fillRect(0, g.lakeTop, width, depth + 2)
+    // The far shore where land meets water: one bright seam.
+    ctx.fillStyle = `rgba(${palette.mist}, 0.22)`
+    ctx.fillRect(0, g.lakeTop, width, 0.8)
+    ctx.restore()
   }
+}
 
-  if (dawn) {
-    const shadow = ctx.createLinearGradient(0, landscapeFloor, 0, height);
-    shadow.addColorStop(0, 'rgb(6, 10, 13)');
-    shadow.addColorStop(1, '#000');
-    ctx.fillStyle = shadow;
-    ctx.fillRect(0, landscapeFloor - 1, width, height - landscapeFloor + 1);
+const litCache = new Map<string, HTMLCanvasElement>()
+
+function litPicture(width: number, height: number, dawn: boolean, snow: number) {
+  const snowStep = snow < 0.15 ? 0 : snow < 0.6 ? 0.5 : 1
+  const ratio = Math.min(2, window.devicePixelRatio || 1)
+  const key = `${width}x${height}@${ratio}:${dawn ? 'dawn' : 'night'}:${snowStep}`
+  let canvas = litCache.get(key)
+  if (canvas) return canvas
+  if (litCache.size > 6) litCache.clear()
+  canvas = document.createElement('canvas')
+  canvas.width = Math.max(1, Math.round(width * ratio))
+  canvas.height = Math.max(1, Math.round(height * ratio))
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
+    renderLit(ctx, width, height, dawn ? DAWN : NIGHT, snowStep)
   }
+  litCache.set(key, canvas)
+  return canvas
+}
+
+/**
+ * The land as light shows it. power 0..1 fades the lit picture in; dawn
+ * switches to the sunrise palette (alpenglow on the snow, the dawn sky in the
+ * lake). snow 0..1 dusts the forests.
+ */
+export function drawDistantDepth(ctx: CanvasRenderingContext2D, width: number, height: number, power: number, dawn = false, snow = 0, now = worldClock.now()) {
+  const reveal = smoothStep(clamp01(power))
+  if (reveal < 0.002) return
+  const picture = litPicture(width, height, dawn, snow)
+  ctx.save()
+  ctx.globalAlpha = reveal
+  ctx.drawImage(picture, 0, 0, width, height)
+  drawDriftingMist(ctx, width, height, dawn, now)
   ctx.restore()
 }
 
+/** Banks of mist drifting slowly through the valley and along the shore.
+ * Drawn live over the cached picture, at whatever alpha the reveal is at. */
+function drawDriftingMist(ctx: CanvasRenderingContext2D, width: number, height: number, dawn: boolean, now: number) {
+  const g = geometryFor(width, height)
+  const scale = Math.max(0.55, Math.min(1.3, height / 1080))
+  const tint = (dawn ? DAWN : NIGHT).mist
+  let midTop = height
+  for (let x = 0; x < g.top.mid.length; x += 4) midTop = Math.min(midTop, g.top.mid[x])
+  const bands: Array<[number, number, number, number]> = [
+    // y, count, speed (px/s), alpha
+    [midTop + (g.lakeTop - midTop) * 0.1, 7, 5, 0.1],
+    [g.lakeTop - 5 * scale, 9, -3.4, 0.13],
+  ]
+  const span = width * 1.4
+  const seconds = now / 1000
+  const saved = ctx.globalAlpha
+  for (let band = 0; band < bands.length; band++) {
+    const [y, count, speed, alpha] = bands[band]
+    for (let i = 0; i < count; i++) {
+      const seed = band * 17 + i * 3.1
+      const rx = (110 + seededFrac(seed + 0.4) * 190) * scale
+      const ry = (6 + seededFrac(seed + 1.7) * 9) * scale
+      const drift = speed * scale * (0.7 + seededFrac(seed + 2.3) * 0.6)
+      const x = ((seededFrac(seed) * span + seconds * drift) % span + span) % span - width * 0.2
+      const cy = y + (seededFrac(seed + 5.5) - 0.5) * 14 * scale + Math.sin(seconds * 0.05 + i) * 2 * scale
+      const breathe = 0.65 + 0.35 * Math.sin(seconds * 0.07 + seed)
+      ctx.save()
+      ctx.translate(x, cy)
+      ctx.scale(rx, ry)
+      const puff = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+      puff.addColorStop(0, `rgba(${tint}, ${alpha * breathe})`)
+      puff.addColorStop(1, `rgba(${tint}, 0)`)
+      ctx.globalAlpha = saved
+      ctx.fillStyle = puff
+      ctx.fillRect(-1, -1, 2, 2)
+      ctx.restore()
+    }
+  }
+}

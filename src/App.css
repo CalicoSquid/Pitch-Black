@@ -1831,3 +1831,13 @@ html[data-recording] :is(.first-visit-whisper, .shower-note, .sound-hint, .brand
   display: none !important;
 }
 html[data-recording], html[data-recording] * { cursor: none !important; }
+
+/* The land at night: black hills and a black lake, known by what they hide and
+   by the moon on the water. Sits just above the moon and stars. */
+.night-land {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 1600ms ease;
+}
