@@ -3,6 +3,16 @@
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { firefox, chromium } from 'playwright'
+
+// The sky choices live under More since the always-on opening.
+async function chooseSky(page, name) {
+  const button = page.getByRole('button', { name, exact: true })
+  if (await button.count() === 0) {
+    await page.mouse.move(20, 20)
+    await page.getByRole('button', { name: 'More settings', exact: true }).click({ force: true })
+  }
+  await button.click({ force: true })
+}
 const type = process.argv[2] === 'chromium' ? chromium : firefox
 const browser = await type.launch({ headless: true })
 await mkdir('.perf-tools', { recursive: true })
@@ -41,7 +51,7 @@ try {
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.goto(`http://127.0.0.1:${scenario.port}/${scenario.query ?? ''}`)
-    await page.getByRole('button', { name: 'Snow scene', exact: true }).click({ force: true })
+    await chooseSky(page, 'Snow scene')
     await page.waitForTimeout(3500)
     const before = await page.evaluate(() => ({ ...window.__snowCounters(), time: performance.now() }))
     await page.waitForTimeout(3000)
@@ -78,7 +88,7 @@ try {
       assert.ok(await page.evaluate(() => window.__snowCounters().frames) > hidden)
       for (const name of ['Rain scene', 'Ember scene', 'Snow scene', 'Black: clear the visible world to pure black']) {
         await page.mouse.move(20, 20)
-        await page.getByRole('button', { name, exact: true }).click({ force: true })
+        await chooseSky(page, name)
         await page.waitForTimeout(600)
       }
     }

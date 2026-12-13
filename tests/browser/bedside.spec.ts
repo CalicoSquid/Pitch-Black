@@ -8,7 +8,7 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await page.goto('/')
     await expect(page.locator('html')).toHaveAttribute('data-tqw-booted', '1', { timeout: 30_000 })
     const essentials = page.locator('.dock-essentials')
-    for (const name of ['Toggle clock', 'Enable nighttime sound', 'More settings']) {
+    for (const name of ['Mute nighttime sound', 'More settings']) {
       const button = essentials.getByRole('button', { name, exact: true })
       await expect(button).toBeInViewport({ ratio: 1 })
       const box = await button.boundingBox()
@@ -25,15 +25,33 @@ for (const viewport of [{ width: 320, height: 568 }, { width: 390, height: 844 }
     await expect(page.getByRole('button', { name: 'Cancel timer', exact: true })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Rain scene', exact: true }).focus()
-    await expect(page.getByRole('button', { name: 'Rain scene', exact: true })).toBeInViewport({ ratio: 1 })
+    // Clock and fullscreen live under More.
+    await page.getByRole('button', { name: 'More settings', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Toggle clock', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Enter fullscreen', exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    // The sky chip sits in full view, and its choices fit on the smallest screen.
+    const chip = page.getByRole('button', { name: /^Sky: / })
+    await expect(chip).toBeInViewport({ ratio: 1 })
+    await chip.click()
+    for (const name of ['This world: let it live on its own', 'Rain scene', 'Snow scene', 'Ember scene', 'Black: clear the visible world to pure black']) {
+      const choice = page.getByRole('button', { name, exact: true })
+      await choice.focus()
+      await expect(choice).toBeInViewport({ ratio: 1 })
+      expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    }
     await expect(essentials.getByRole('button', { name: 'More settings', exact: true })).toBeInViewport({ ratio: 1 })
     expect(errors).toEqual([])
   })
 }
 
 test('sunrise preview finishes, can be stopped, and refresh cancels an armed alarm', async ({ page }) => {
+  // The living world runs from the first frame now: a long test under load needs the room.
+  test.slow()
+  // Evening, so the default 7:00 alarm is hours away: run at dawn, this test
+  // used to find the sunrise already rising.
   const clockTime = new Date()
+  clockTime.setHours(22, 0, 0, 0)
   await page.clock.install({ time: clockTime })
   await page.clock.pauseAt(new Date(clockTime.getTime() + 1_000))
   await page.goto('/')

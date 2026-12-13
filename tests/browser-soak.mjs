@@ -29,10 +29,14 @@ await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
 const samples = []
 const click = async (name) => {
   await page.mouse.move(30, 30)
-  await page.getByRole('button', { name, exact: true }).click({ force: true })
+  const button = page.getByRole('button', { name, exact: true })
+  // The sky choices live under More since the always-on opening.
+  if (await button.count() === 0) await page.getByRole('button', { name: 'More settings', exact: true }).click({ force: true })
+  await button.click({ force: true })
 }
 try {
-  await page.goto('http://127.0.0.1:4173/')
+  // ?world=black: the old opening (Pure Black, muted).
+  await page.goto('http://127.0.0.1:4173/?world=black')
   await click('Black: clear the visible world to pure black')
   await click('Enable nighttime sound')
   for (let cycle = 0; cycle < 12; cycle++) {

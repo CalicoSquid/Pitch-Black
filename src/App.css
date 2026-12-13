@@ -1678,3 +1678,80 @@ html[data-render-quality="low"] .utility-panel {
 .morning-card-hint { margin: 0; font-size: 12px; color: #857e78; letter-spacing: .02em; }
 .morning-card-status { margin: 0; min-height: 1em; font-size: 13px; color: #aba5a0; }
 .morning-card-status:empty { display: none; }
+
+/* v2 — always-on opening: the world runs from the first frame; sound waits for one tap. */
+.sound-hint {
+  position: absolute;
+  left: 50%;
+  bottom: max(122px, calc(env(safe-area-inset-bottom) + 112px));
+  transform: translateX(-50%);
+  z-index: 30;
+  pointer-events: none;
+  font-size: 11px;
+  letter-spacing: .32em;
+  text-transform: lowercase;
+  color: rgba(255,255,255,.34);
+  opacity: 0;
+  transition: opacity 1.6s ease;
+}
+.sound-hint.visible { opacity: 1; animation: sound-hint-breathe 5.5s ease-in-out 1.6s infinite; }
+@keyframes sound-hint-breathe { 50% { color: rgba(255,255,255,.2); } }
+@media (prefers-reduced-motion: reduce) {
+  .sound-hint, .sound-hint.visible { animation: none; transition-duration: 0ms; }
+}
+
+.sky-choices {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.sky-layers { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 6px; }
+.sky-choice {
+  min-height: 62px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 7px;
+  padding: 8px 4px;
+  border: 1px solid rgba(255,255,255,.05);
+  border-radius: 14px;
+  background: transparent;
+  color: rgba(255,255,255,.42);
+  font: inherit;
+  cursor: pointer;
+  transition: background 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+.sky-choice span { font-size: 10px; letter-spacing: .06em; white-space: nowrap; }
+.sky-choice:hover { background: rgba(255,255,255,.035); color: rgba(255,255,255,.62); }
+.sky-choice.active { color: rgba(242, 221, 199, .9); border-color: rgba(231,184,139,.32); background: rgba(231,184,139,.06); }
+.sky-choice:focus-visible { outline: 2px solid rgba(231,184,139,.72); outline-offset: 2px; }
+.sky-note { margin: 10px 4px 0; font-size: 11px; line-height: 1.45; color: rgba(255,255,255,.30); }
+@media (max-width: 380px) {
+  .sky-choice span { font-size: 9px; letter-spacing: .02em; }
+}
+/* The moon is up from the first frame now: the welcome sits below it, not across it. */
+.first-visit-whisper { top: 66%; }
+
+/* v2 dock: one small centred pill. The sky chip says what the sky is doing and
+   opens the sky picker; Sound and More sit beside it. */
+.main-control-dock { width: max-content; overflow: visible; }
+.main-control-dock .dock-essentials { border-left: 1px solid rgba(255,255,255,.09); padding-left: 4px; margin-left: 2px; }
+.control-dock button.sky-chip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 14px 0 12px;
+  white-space: nowrap;
+  color: rgba(255,255,255,.58);
+}
+.control-dock button.sky-chip b { font-weight: 400; font-size: 13px; letter-spacing: .02em; }
+.control-dock button.sky-chip small { font-size: 12px; letter-spacing: .02em; color: rgba(231,184,139,.68); }
+.control-dock button.sky-chip.active { color: rgba(255,255,255,.75); }
+.control-dock button.sky-chip svg { flex: none; }
+@media (max-width: 620px) {
+  .main-control-dock { width: max-content; max-width: calc(100vw - 24px); }
+  .main-control-dock .dock-essentials { gap: 2px; }
+  .control-dock button.sky-chip { padding: 0 12px 0 11px; }
+}
+.utility-panel.sky-panel { width: min(400px, calc(100vw - 24px)); padding: 16px; }
+.sky-panel .utility-section-title { margin-bottom: 10px; }

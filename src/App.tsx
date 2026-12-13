@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Circle, Clock3, Expand, Shrink, Moon, Snowflake, CloudRain, CloudLightning, Flame, Sparkles, Volume2, VolumeX, Orbit } from 'lucide-react'
+import { Circle, Moon, Snowflake, CloudRain, CloudLightning, Flame, Sparkles, Volume2, VolumeX, Orbit } from 'lucide-react'
 import './App.css'
 import { AliveSkyEvents } from './alive/AliveSkyEvents'
 import { AliveNightSky } from './alive/AliveNightSky'
 import { AliveAmbience } from './alive/AliveAmbience'
 import { AmbientLifeLayer } from './alive/AmbientLifeLayer'
 import { useAliveWorld } from './alive/useAliveWorld'
-import type { AliveSkyEvent, AmbientLifeEvent } from './alive/useAliveWorld'
+import type { AlivePhase, AliveSkyEvent, AmbientLifeEvent } from './alive/useAliveWorld'
 import type { LayerKey, LayerState, Scene } from './types'
 import { applyEntryMode, preferencesForEntryPersistence, readEntryMode, type PitchPreferences } from './entryIntent'
 import {
@@ -16,8 +16,7 @@ import {
   setPitchAudioMuted,
   setPitchAudioVolume,
   suspendPitchAudio,
-  unlockPitchAudio,
-} from './audio/pitchAudio'
+  unlockPitchAudio, PITCH_AUDIO_READY_EVENT } from './audio/pitchAudio'
 import { warmPitchAudioBank } from './audio/audioAssets'
 import { useIdleControls } from './hooks/useIdleControls'
 import { FirefliesLayer } from './layers/FirefliesLayer'
@@ -57,13 +56,26 @@ const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
 const SLEEP_FADE_MS = 60_000
 
+// The page opens on the world, already running, with sound waiting for the
+// first tap (browsers allow nothing sooner). Nothing to press to start.
 const DEFAULT_PREFERENCES: PitchPreferences = {
   scene: 'black',
   showClock: false,
-  soundOn: false,
+  soundOn: true,
   volume: 1,
-  aliveOn: false,
+  aliveOn: true,
   layers: { moon: false, storm: false, fireflies: false },
+}
+
+/**
+ * Before v2 every visit saved its settings on load, so most saved settings are
+ * just the old opening (Pure Black, Alive off, muted) that nobody chose. Those
+ * open the living world like a first visit; anything else was a real choice.
+ */
+function isUntouchedOldOpening(saved: Partial<PitchPreferences>) {
+  return saved.scene === 'black' && saved.aliveOn === false && saved.soundOn === false && saved.showClock === false
+    && (saved.volume === undefined || saved.volume === 1)
+    && !saved.layers?.moon && !saved.layers?.storm && !saved.layers?.fireflies
 }
 
 function readVisualTestMode(): VisualTestMode | null {
@@ -118,6 +130,12 @@ function loadPreferences(): PitchPreferences {
         : DEFAULT_PREFERENCES
     }
     const saved = JSON.parse(raw) as Partial<PitchPreferences>
+    if (isUntouchedOldOpening(saved)) {
+      const shared = readSharedWorld()
+      return shared
+        ? { ...DEFAULT_PREFERENCES, ...shared, layers: shared.layers ?? DEFAULT_PREFERENCES.layers }
+        : DEFAULT_PREFERENCES
+    }
     const savedAliveOn = typeof saved.aliveOn === 'boolean' ? saved.aliveOn : DEFAULT_PREFERENCES.aliveOn
     const validScene: Scene =
       saved.scene === 'black' || saved.scene === 'snow' || saved.scene === 'rain' || saved.scene === 'ember' || (saved.scene === 'calm' && savedAliveOn)
@@ -150,6 +168,17 @@ function loadPreferences(): PitchPreferences {
       ? { ...DEFAULT_PREFERENCES, ...shared, layers: shared.layers ?? DEFAULT_PREFERENCES.layers }
       : DEFAULT_PREFERENCES
   }
+}
+
+/** A word for what this world's sky is doing, on the sky chip. */
+const SKY_WORDS: Record<AlivePhase, string> = {
+  calm: 'clear',
+  'rain-front': 'rain coming',
+  rain: 'rain',
+  storm: 'storm',
+  clearing: 'clearing',
+  'cold-front': 'snow coming',
+  snow: 'snow',
 }
 
 function formatSleepRemaining(milliseconds: number) {
@@ -190,6 +219,8 @@ function App() {
   const manualBlack = !aliveOn && scene === 'black' && !layers.moon && !layers.storm && !layers.fireflies
   const worldEventsActive = testMode === null && !manualBlack
   const [showUtilities, setShowUtilities] = useState(false)
+  // The sky picker opens from the sky chip on the dock.
+  const [skyOpen, setSkyOpen] = useState(false)
   const [sunrisePanelOpen, setSunrisePanelOpen] = useState(entryMode === 'sunrise')
   const [sleepTimerPanelOpen, setSleepTimerPanelOpen] = useState(entryMode === 'sleep-timer')
   const [snoozeConfirmationVisible, setSnoozeConfirmationVisible] = useState(false)
@@ -309,6 +340,22 @@ function App() {
   const testLanternOwlId = completedLanternOwlId === testEventId + 90_000 && lanternTest.reaction === 'owl'
     ? completedLanternOwlId : null
 
+  // "Tap for sound": Sound is on, but the browser holds audio until the first
+  // tap or key press. The hint fades on that first touch.
+  const [awaitingSoundTap, setAwaitingSoundTap] = useState(() => testMode === null && entryPreferences.soundOn)
+  useEffect(() => {
+    if (!awaitingSoundTap) return
+    const heard = () => setAwaitingSoundTap(false)
+    const events = ['pointerdown', 'touchstart', 'keydown'] as const
+    events.forEach((event) => document.addEventListener(event, heard, { capture: true, passive: true }))
+    window.addEventListener(PITCH_AUDIO_READY_EVENT, heard)
+    return () => {
+      events.forEach((event) => document.removeEventListener(event, heard, true))
+      window.removeEventListener(PITCH_AUDIO_READY_EVENT, heard)
+    }
+  }, [awaitingSoundTap])
+  const soundHintVisible = awaitingSoundTap && soundOn
+
   const dismissFirstVisit = useCallback(() => {
     setFirstVisit(false)
     try {
@@ -334,6 +381,15 @@ function App() {
       window.removeEventListener('keydown', dismiss)
     }
   }, [dismissFirstVisit, firstVisit])
+
+  useEffect(() => {
+    if (!skyOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSkyOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [skyOpen])
 
   useEffect(() => {
     if (!showUtilities) return
@@ -706,6 +762,7 @@ function App() {
     }
 
     setShowUtilities(false)
+    setSkyOpen(false)
   }
 
   useEffect(() => {
@@ -754,7 +811,10 @@ function App() {
   }
 
   const handleWorldPointerDown = (event: React.PointerEvent<HTMLElement>) => {
-    if (isWorldSurfaceTarget(event.target)) setShowUtilities(false)
+    if (isWorldSurfaceTarget(event.target)) {
+      setShowUtilities(false)
+      setSkyOpen(false)
+    }
   }
 
   const handleWorldDoubleClick = (event: React.MouseEvent<HTMLElement>) => {
@@ -853,7 +913,17 @@ function App() {
     : null
   const sleepTimerActive = sleepTimerEndAt !== null
   const blackoutActive = !aliveRuntimeOn && displayScene === 'black' && !showClock && !displayLayers.moon && !displayLayers.storm && !displayLayers.fireflies
-  const interfaceAwake = controlsVisible || showUtilities || sunrisePanelOpen || firstVisit
+  // The sky chip says what the sky is doing: this world's weather, or the scene picked.
+  const skyChip: { icon: React.ReactNode; name: string; detail: string | null } = aliveOn
+    ? { icon: <Orbit size={17} strokeWidth={1.5} />, name: 'This world', detail: SKY_WORDS[alivePhase] }
+    : scene === 'rain'
+      ? { icon: <CloudRain size={17} strokeWidth={1.5} />, name: 'Rain', detail: null }
+      : scene === 'snow'
+        ? { icon: <Snowflake size={17} strokeWidth={1.5} />, name: 'Snow', detail: null }
+        : scene === 'ember'
+          ? { icon: <Flame size={17} strokeWidth={1.5} />, name: 'Ember', detail: null }
+          : { icon: <Circle size={17} strokeWidth={1.5} />, name: blackoutActive ? 'Pure black' : 'Black sky', detail: null }
+  const interfaceAwake = controlsVisible || showUtilities || skyOpen || sunrisePanelOpen || firstVisit
 
   return (
     <main
@@ -1015,8 +1085,12 @@ function App() {
 
       <div hidden={showUtilities || sunrisePanelOpen || sleepTimerPanelOpen} className={`first-visit-whisper ${firstVisit ? 'visible' : ''}`} aria-hidden={!firstVisit}>
         <h1 className="first-visit-title">This Quiet World</h1>
-        <div className="first-visit-hint">A living black screen for sleep. Choose a scene below, or let <strong>Alive</strong> take over.</div>
-        <div className="first-visit-secondary">Double-tap anywhere for fullscreen.</div>
+        <div className="first-visit-hint">A small night world, already running. It’s yours, and it keeps going while you sleep.</div>
+        <div className="first-visit-secondary">{soundHintVisible ? 'Tap anywhere for sound. ' : ''}Double-tap for fullscreen.</div>
+      </div>
+
+      <div className={`sound-hint ${soundHintVisible && !firstVisit && !showUtilities ? 'visible' : ''}`} aria-hidden={!soundHintVisible || firstVisit}>
+        tap for sound
       </div>
 
       <div
@@ -1025,6 +1099,61 @@ function App() {
       >
         <span>this quiet world</span>
       </div>
+
+      <section
+        id="sky-picker"
+        className={`utility-panel sky-panel ${skyOpen ? 'visible' : ''}`}
+        aria-hidden={!skyOpen}
+        inert={!skyOpen}
+        aria-label="Choose the sky"
+      >
+        <div className="utility-section">
+          <div className="utility-section-title">Sky</div>
+          <div className="sky-choices" role="group" aria-label="Choose the sky">
+            <button type="button" className={`sky-choice ${aliveOn ? 'active' : ''}`} onClick={() => { if (!aliveOn) toggleAlive() }} aria-label="This world: let it live on its own" aria-pressed={aliveOn}>
+              <Orbit size={17} strokeWidth={1.5} />
+              <span>This world</span>
+            </button>
+            <button type="button" className={`sky-choice ${!aliveOn && scene === 'rain' ? 'active' : ''}`} onClick={() => chooseScene('rain')} aria-label="Rain scene" aria-pressed={!aliveOn && scene === 'rain'}>
+              <CloudRain size={17} strokeWidth={1.5} />
+              <span>Rain</span>
+            </button>
+            <button type="button" className={`sky-choice ${!aliveOn && scene === 'snow' ? 'active' : ''}`} onClick={() => chooseScene('snow')} aria-label="Snow scene" aria-pressed={!aliveOn && scene === 'snow'}>
+              <Snowflake size={17} strokeWidth={1.5} />
+              <span>Snow</span>
+            </button>
+            <button type="button" className={`sky-choice ${!aliveOn && scene === 'ember' ? 'active' : ''}`} onClick={() => chooseScene('ember')} aria-label="Ember scene" aria-pressed={!aliveOn && scene === 'ember'}>
+              <Flame size={17} strokeWidth={1.5} />
+              <span>Ember</span>
+            </button>
+            <button type="button" className={`sky-choice ${blackoutActive ? 'active' : ''}`} onClick={chooseBlackout} aria-label="Black: clear the visible world to pure black" aria-pressed={blackoutActive}>
+              <Circle size={17} strokeWidth={1.5} />
+              <span>Pure black</span>
+            </button>
+          </div>
+          {!aliveOn && (
+            <div className="sky-choices sky-layers" role="group" aria-label="Add to the scene">
+              <button type="button" className={`sky-choice ${layers.moon ? 'active' : ''}`} onClick={() => toggleLayer('moon')} aria-label="Toggle moon" aria-pressed={layers.moon}>
+                <Moon size={17} strokeWidth={1.5} />
+                <span>Moon</span>
+              </button>
+              <button type="button" className={`sky-choice ${layers.storm ? 'active' : ''}`} onClick={() => toggleLayer('storm')} aria-label="Toggle storm layer" aria-pressed={layers.storm}>
+                <CloudLightning size={17} strokeWidth={1.5} />
+                <span>Storm</span>
+              </button>
+              <button type="button" className={`sky-choice ${layers.fireflies ? 'active' : ''}`} onClick={() => toggleLayer('fireflies')} aria-label="Toggle fireflies layer" aria-pressed={layers.fireflies}>
+                <Sparkles size={17} strokeWidth={1.5} />
+                <span>Fireflies</span>
+              </button>
+            </div>
+          )}
+          <p className="sky-note">
+            {aliveOn
+              ? 'Weather, creatures and rare moments come and go on their own.'
+              : 'This world keeps going underneath. The morning card still tells you what it did.'}
+          </p>
+        </div>
+      </section>
 
       <section
         id="pitchblack-utilities"
@@ -1082,6 +1211,36 @@ function App() {
 
         <div className="utility-section">
           <div className="utility-section-title">Utilities</div>
+          <button
+            type="button"
+            className={`utility-menu-row ${showClock ? 'active' : ''}`}
+            onClick={() => {
+              entryClockClaimedRef.current = true
+              setShowClock((value) => !value)
+            }}
+            aria-label="Toggle clock"
+            aria-pressed={showClock}
+          >
+            <span className="utility-menu-copy">
+              <strong>Clock</strong>
+              <small>A dim bedside clock</small>
+            </span>
+            <span className="quiet-switch" aria-hidden="true"><i /></span>
+          </button>
+
+          <button
+            type="button"
+            className="utility-menu-row"
+            onClick={() => { setShowUtilities(false); void goFullscreen() }}
+            aria-label={fullscreenOn ? 'Exit fullscreen' : 'Enter fullscreen'}
+          >
+            <span className="utility-menu-copy">
+              <strong>Fullscreen</strong>
+              <small>Or double-tap anywhere</small>
+            </span>
+            <span className="utility-menu-state">{fullscreenOn ? 'On' : 'Off'}</span>
+          </button>
+
           <label className="utility-volume-control">
             <span className="utility-menu-copy">
               <strong>Volume</strong>
@@ -1174,57 +1333,19 @@ function App() {
         </nav>
       )}
       <nav className={`control-dock main-control-dock ${interfaceAwake && sunrise.runtime.lifecycle !== 'holding' && !snoozeConfirmationVisible ? 'visible' : ''} ${aliveOn ? 'alive-running' : ''}`} aria-label="This quiet world controls">
-        <div className="dock-scenes" role="group" aria-label="Scenes and fullscreen, swipe to explore"
-          onFocus={(event) => event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })}>
-        <button type="button" className={`alive-control ${aliveOn ? 'active alive-active' : ''}`} onClick={toggleAlive} aria-label={aliveOn ? 'Stop Alive mode' : 'Let the world live on its own'} aria-pressed={aliveOn}>
-          <Orbit size={17} strokeWidth={1.5} />
-          <span>Alive</span>
+        <button
+          type="button"
+          className={`sky-chip ${skyOpen ? 'active' : ''}`}
+          onClick={() => { setShowUtilities(false); setSkyOpen((value) => !value) }}
+          aria-expanded={skyOpen}
+          aria-controls="sky-picker"
+          aria-label={`Sky: ${skyChip.name}${skyChip.detail ? `, ${skyChip.detail}` : ''}. Choose the sky`}
+        >
+          {skyChip.icon}
+          <b>{skyChip.name}</b>
+          {skyChip.detail && <small>{skyChip.detail}</small>}
         </button>
-        <div className="dock-divider" aria-hidden="true" />
-        <button type="button" className={`manual-world-control ${blackoutActive ? 'active' : ''}`} onClick={chooseBlackout} aria-label="Black: clear the visible world to pure black" aria-pressed={blackoutActive}>
-          <Circle size={17} strokeWidth={1.5} />
-          <span>Black</span>
-        </button>
-        <div className="dock-divider" aria-hidden="true" />
-        <button type="button" className={`manual-world-control ${!aliveOn && scene === 'snow' ? 'active' : ''}`} onClick={() => chooseScene('snow')} aria-label="Snow scene" aria-pressed={!aliveOn && scene === 'snow'}>
-          <Snowflake size={17} strokeWidth={1.5} />
-          <span>Snow</span>
-        </button>
-        <button type="button" className={`manual-world-control ${!aliveOn && scene === 'rain' ? 'active' : ''}`} onClick={() => chooseScene('rain')} aria-label="Rain scene" aria-pressed={!aliveOn && scene === 'rain'}>
-          <CloudRain size={17} strokeWidth={1.5} />
-          <span>Rain</span>
-        </button>
-        <button type="button" className={`manual-world-control ${!aliveOn && scene === 'ember' ? 'active' : ''}`} onClick={() => chooseScene('ember')} aria-label="Ember scene" aria-pressed={!aliveOn && scene === 'ember'}>
-          <Flame size={17} strokeWidth={1.5} />
-          <span>Ember</span>
-        </button>
-        <div className="dock-divider" aria-hidden="true" />
-        <button type="button" className={`manual-world-control ${!aliveOn && layers.moon ? 'active' : ''}`} onClick={() => toggleLayer('moon')} aria-label="Toggle moon" aria-pressed={!aliveOn && layers.moon}>
-          <Moon size={17} strokeWidth={1.5} />
-          <span>Moon</span>
-        </button>
-        <button type="button" className={`manual-world-control ${!aliveOn && layers.storm ? 'active' : ''}`} onClick={() => toggleLayer('storm')} aria-label="Toggle storm layer" aria-pressed={!aliveOn && layers.storm}>
-          <CloudLightning size={17} strokeWidth={1.5} />
-          <span>Storm</span>
-        </button>
-        <button type="button" className={`manual-world-control ${!aliveOn && layers.fireflies ? 'active' : ''}`} onClick={() => toggleLayer('fireflies')} aria-label="Toggle fireflies layer" aria-pressed={!aliveOn && layers.fireflies}>
-          <Sparkles size={17} strokeWidth={1.5} />
-          <span>Fireflies</span>
-        </button>
-        <div className="dock-divider" aria-hidden="true" />
-        <button type="button" className={fullscreenOn ? 'active' : ''} onClick={() => void goFullscreen()} aria-label={fullscreenOn ? 'Exit fullscreen' : 'Enter fullscreen'} aria-pressed={fullscreenOn}>
-          {fullscreenOn ? <Shrink size={17} strokeWidth={1.5} /> : <Expand size={17} strokeWidth={1.5} />}
-          <span>Fullscreen</span>
-        </button>
-        </div>
         <div className="dock-essentials">
-        <button type="button" className={showClock ? 'active' : ''} onClick={() => {
-          entryClockClaimedRef.current = true
-          setShowClock((value) => !value)
-        }} aria-label="Toggle clock" aria-pressed={showClock}>
-          <Clock3 size={17} strokeWidth={1.5} />
-          <span>Clock</span>
-        </button>
         <button type="button" className={soundOn ? 'active' : ''} onClick={toggleSound} aria-label={soundOn ? 'Mute nighttime sound' : 'Enable nighttime sound'} aria-pressed={soundOn}>
           {soundOn ? <Volume2 size={17} strokeWidth={1.5} /> : <VolumeX size={17} strokeWidth={1.5} />}
           <span>{soundOn ? 'Sound' : 'Muted'}</span>
@@ -1232,7 +1353,7 @@ function App() {
         <button
           type="button"
           className={`more-control ${showUtilities ? 'active' : ''}`}
-          onClick={() => setShowUtilities((value) => !value)}
+          onClick={() => { setSkyOpen(false); setShowUtilities((value) => !value) }}
           aria-expanded={showUtilities}
           aria-controls="pitchblack-utilities"
           aria-label="More settings"

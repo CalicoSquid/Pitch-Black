@@ -54,7 +54,10 @@ async function snapshot(page) {
 }
 async function click(page, name) {
   await page.mouse.move(50, 50)
-  await page.getByRole('button', { name, exact: true }).click({ force: true })
+  const button = page.getByRole('button', { name, exact: true })
+  // The sky choices live under More since the always-on opening.
+  if (await button.count() === 0) await page.getByRole('button', { name: 'More settings', exact: true }).click({ force: true })
+  await button.click({ force: true })
 }
 try {
   for (const port of (mode === 'chromium' && process.env.PERF_COMPARE_BASELINE === '1' ? [4174, 4173] : [4173])) {
@@ -63,7 +66,8 @@ try {
     const page = await context.newPage()
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
-    await page.goto(`http://127.0.0.1:${port}/`)
+    // ?world=black: the old opening (Pure Black, muted), so the baseline stays comparable.
+    await page.goto(`http://127.0.0.1:${port}/?world=black`)
     await click(page, 'Black: clear the visible world to pure black')
     await click(page, 'Enable nighttime sound')
     await page.waitForTimeout(5000)

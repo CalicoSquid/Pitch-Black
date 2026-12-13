@@ -20,9 +20,12 @@ test('More is reduced to Sleep, Wake and Utilities while immediate controls stay
   const dockStart = app.indexOf('<nav className={`control-dock')
   assert.ok(dockStart >= 0)
   const dock = app.slice(dockStart)
-  assert.match(dock, /aria-label="Toggle clock"/)
-  assert.match(dock, /Enter fullscreen|Exit fullscreen/)
+  assert.match(dock, /className=\{`sky-chip/)
   assert.match(dock, /Mute nighttime sound|Enable nighttime sound/)
+  // Clock and fullscreen moved into More.
+  const more = app.slice(app.indexOf('id="pitchblack-utilities"'), dockStart)
+  assert.match(more, /aria-label="Toggle clock"/)
+  assert.match(more, /Enter fullscreen|Exit fullscreen/)
 })
 
 test('sleep timer uses a dedicated alarm-style dialog with explicit start, status and cancel actions', async () => {

@@ -34,7 +34,8 @@ function signalPitchAudioReady(audioCtx: AudioContext) {
       if (generation !== audioGeneration || pitchAudioNeedsReadySignal || document.visibilityState !== 'visible') return
       if (pitchAudioContext !== audioCtx || audioCtx.state !== 'running') return
       outputGain.gain.cancelScheduledValues(audioCtx.currentTime)
-      outputGain.gain.setTargetAtTime(pitchAudioVolume, audioCtx.currentTime, 0.045)
+      // Sound arrives softly (about a second), never with a jolt.
+      outputGain.gain.setTargetAtTime(pitchAudioVolume, audioCtx.currentTime, 0.35)
     }, 90)
   }
 }
