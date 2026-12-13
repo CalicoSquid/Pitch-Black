@@ -117,6 +117,8 @@ type Geometry = {
   /** Ground under the trees per pixel column. */
   ground: Record<LandLayer, Float32Array>
   lakeTop: number
+  /** The railway along the near shore: the ground, smoothed into a gentle grade. */
+  track: Float32Array
   greatTree: { x: number; y: number; size: number }
   cabin: { x: number; y: number; size: number }
   waterfall: { x: number; top: number; bottom: number }
@@ -181,12 +183,22 @@ function buildGeometry(width: number, height: number): Geometry {
     const slope = ground.far[x] - ground.far[x - 2]
     if (slope > steepest) { steepest = slope; fallX = x }
   }
+  // The railway follows the shore on a smoothed grade, a little above the water.
+  const track = new Float32Array(columns)
+  const reach = Math.max(8, Math.round(40 * scale))
+  for (let x = 0; x < columns; x++) {
+    let sum = 0
+    let n = 0
+    for (let k = x - reach; k <= x + reach; k += 4) { sum += ground.near[Math.max(0, Math.min(columns - 1, k))]; n++ }
+    track[x] = Math.min(sum / n, lakeTop - 3 * scale)
+  }
   return {
     width,
     height,
     top,
     ground,
     lakeTop,
+    track,
     greatTree: { x: treeX, y: ground.near[treeX] + 1, size: 104 * scale },
     cabin: { x: Math.round(width * 0.705), y: ground.near[Math.round(width * 0.705)] + 1, size: 14 * scale },
     waterfall: { x: fallX, top: ground.far[fallX] + (ground.mid[fallX] - ground.far[fallX]) * 0.35, bottom: ground.mid[fallX] - 2 * scale },
@@ -272,6 +284,35 @@ function cabinPath(ctx: CanvasRenderingContext2D, cabin: Geometry['cabin']) {
   ctx.lineTo(x + size, y)
   ctx.closePath()
   ctx.rect(x + size * 0.45, y - size * 1.6, size * 0.26, size * 0.55)
+}
+
+/** The railway's height at x along the near shore. */
+export function shoreTrackY(x: number, width: number, height: number) {
+  const g = geometryFor(width, height)
+  return g.track[Math.max(0, Math.min(g.track.length - 1, Math.round(x)))]
+}
+
+/** Top of the near shore's trees at x: anything behind them and below this is hidden. */
+export function shoreCoverY(x: number, width: number, height: number) {
+  const g = geometryFor(width, height)
+  return g.top.near[Math.max(0, Math.min(g.top.near.length - 1, Math.round(x)))]
+}
+
+/** A path covering the near shore's trees (and the great oak): what stands in front of the railway. */
+export function shoreTreesPath(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const g = geometryFor(width, height)
+  greatTreePath(ctx, g.greatTree)
+  const top = g.top.near
+  const ground = g.ground.near
+  ctx.moveTo(0, ground[0])
+  for (let x = 0; x < top.length; x += 2) ctx.lineTo(x, top[x])
+  for (let x = top.length - 1; x >= 0; x -= 2) ctx.lineTo(x, ground[x] - 0.5)
+  ctx.closePath()
+}
+
+/** Where the cabin stands: x is its middle, y its doorstep, size its half-width. */
+export function cabinSpot(width: number, height: number) {
+  return geometryFor(width, height).cabin
 }
 
 /** Black land: hides the stars behind it and nothing else. */

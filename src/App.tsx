@@ -58,7 +58,7 @@ type WakeLockNavigator = Navigator & {
   }
 }
 
-type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon'
+type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin'
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
@@ -89,7 +89,7 @@ function isUntouchedOldOpening(saved: Partial<PitchPreferences>) {
 function readVisualTestMode(): VisualTestMode | null {
   if (typeof window === 'undefined') return null
   const test = new URLSearchParams(window.location.search).get('test')
-  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' ? test : null
+  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' ? test : null
 }
 
 function readLanternTestOptions() {
@@ -858,7 +858,7 @@ function App() {
     ? { moon: false, storm: false, fireflies: false }
     : testMode === 'storm'
       ? { moon: true, storm: true, fireflies: false }
-    : testMode === 'moon-veil' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon'
+    : testMode === 'moon-veil' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin'
       ? { moon: true, storm: false, fireflies: false }
     : testMode === 'train' || testMode === 'lantern'
       ? { moon: true, storm: testMode === 'lantern' && lanternTest.reaction === 'lightning', fireflies: false }
@@ -877,7 +877,7 @@ function App() {
       ? (testSnowActive ? 'snow' : 'calm')
       : testMode === 'lantern'
         ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' ? 'rain' : 'calm'))
-        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon'
+        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin'
           ? 'calm'
           : scene
   const testFogEvent: RareEventState | null = testMode === 'fog'
@@ -957,7 +957,7 @@ function App() {
       onPointerUp={handleWorldPointerUp}
     >
       <div className="scene-layer">
-        {(aliveRuntimeOn || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || (testMode === 'elements' && elementsScene === 'calm')) && <AliveNightSky phase={testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' ? 'calm' : alivePhase} />}
+        {(aliveRuntimeOn || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || (testMode === 'elements' && elementsScene === 'calm')) && <AliveNightSky phase={testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' ? 'calm' : alivePhase} />}
         {worldEventsActive && aliveRareEvents.filter((event) => event.kind !== 'ground-fog').map((event) => (
           <RareSkyEventLayer
             key={`alive-rare-sky-${event.kind}-${event.id}-${event.replay ?? 0}`}
@@ -988,7 +988,7 @@ function App() {
           />
         )}
         <GlobalMoon visible={displayLayers.moon} halo={worldEventsActive && displayLayers.moon && moonHalo} />
-        <NightLandLayer visible={displayScene !== 'black'} moonVisible={displayLayers.moon} scene={displayScene} forceGlimpse={testMode === 'land' || testMode === 'elements'} />
+        <NightLandLayer visible={displayScene !== 'black'} moonVisible={displayLayers.moon} scene={displayScene} forceGlimpse={testMode === 'land' || testMode === 'elements'} cabinTest={testMode === 'cabin'} />
         {worldEventsActive && ambientLifeEvents.map((event) => (
           <AmbientLifeLayer
             key={`ambient-life-${event.kind}-${event.id}-${event.replay ?? 0}`}

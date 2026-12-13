@@ -4,6 +4,7 @@ import { drawDistantDepth, drawLandSilhouette, lakeTopY, fbm2D, seededFrac, clam
 import { landLightAt } from '../world/landLight'
 import { pitchWorld, worldBaseY } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
+import { cabinLightsAt, drawCabinLights, drawShoreTrain, shoreLifeActive } from '../world/shoreLife'
 import { useMoon } from '../ui/useMoon'
 import type { Scene } from '../types'
 
@@ -24,9 +25,14 @@ type LandProps = {
   visible: boolean
   /** Review aid (?test=land): keep the moon's path showing. */
   forceGlimpse?: boolean
+  /** Review aid (?test=cabin): someone wakes in the cabin every 40 seconds. */
+  cabinTest?: boolean
 }
 
 const FRAME_MS = 70
+// Moving lights on the shore need a steadier hand.
+const SHORE_FRAME_MS = 33
+const CABIN_TEST_EVERY = 40_000
 
 // Where the moon sits: mirrors .global-moon in App.css.
 function moonCentre(width: number, height: number) {
@@ -282,7 +288,7 @@ function meanIce() {
   return clamp01((sum / ice.length) * 1.5)
 }
 
-export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = false }: LandProps) {
+export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = false, cabinTest = false }: LandProps) {
   const moon = useMoon()
   const staticRef = useRef<HTMLCanvasElement>(null)
   const liveRef = useRef<HTMLCanvasElement>(null)
@@ -292,6 +298,8 @@ export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = fal
   const sceneRef = useRef(scene)
   const forceRef = useRef(forceGlimpse)
   useEffect(() => { forceRef.current = forceGlimpse }, [forceGlimpse])
+  const cabinTestRef = useRef(cabinTest)
+  useEffect(() => { cabinTestRef.current = cabinTest }, [cabinTest])
   useEffect(() => { targetRef.current = targetLight }, [targetLight])
   useEffect(() => { sceneRef.current = scene }, [scene])
 
@@ -332,7 +340,9 @@ export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = fal
       const now = worldClock.now()
       const lit = landLightAt(now)
       // Flashes are brief: while the land is lit, draw every frame.
-      if (time - last < FRAME_MS && lit.level < 0.001 && !wasLit) return
+      const cabinEvery = cabinTestRef.current ? CABIN_TEST_EVERY : undefined
+      const shore = shoreLifeActive(now, cabinEvery)
+      if (time - last < (shore ? SHORE_FRAME_MS : FRAME_MS) && lit.level < 0.001 && !wasLit) return
       const dt = Math.min(500, Math.max(0, time - last))
       last = time
       const seconds = dt / 1000
@@ -385,6 +395,11 @@ export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = fal
       drawMoonPath(lctx, width, height, moonOnWater, water)
       drawRipples(lctx, width, height, moonOnWater, ripples, now)
       drawFireOnWater(lctx, width, height, fire, water.ice, now)
+      if (shore) {
+        const cabin = cabinLightsAt(now, cabinEvery)
+        if (cabin) drawCabinLights(lctx, width, height, cabin, water.chop, water.ice, now)
+        drawShoreTrain(lctx, width, height, lit.level, water.chop, water.ice, now)
+      }
       wasLit = lit.level >= 0.001
     }
 
