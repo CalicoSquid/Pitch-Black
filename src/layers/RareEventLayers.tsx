@@ -2,12 +2,12 @@ import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../ren
 import { useEffect, useRef } from 'react'
 import { loadPitchAudioAsset, OWL_CALL_FILE } from '../audio/audioAssets'
 import { getPitchAudio, getPitchAudioTransientGeneration, getPitchAudioTransientOutput } from '../audio/pitchAudio'
-import { standingWaterSurfaceY, surfaceYAt, worldBaseY } from '../world/worldState'
+import { surfaceYAt, worldBaseY } from '../world/worldState'
 import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
 import { worldClock } from '../world/worldClock'
 
 import { holdLandLight } from '../world/landLight'
-import { owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
+import { lakeTopY, owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
 
 export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-storm' | 'ground-fog' | 'impossible-star' | 'owl' | 'owl-army' | 'owl-ufo'
 
@@ -1454,7 +1454,9 @@ export function RareGroundEventLayer({ event, onComplete }: LayerProps) {
 
       for (let y = 0; y < fh; y++) {
         const ny = y / Math.max(1, fh - 1)
-        const lowerEnvelope = 1 - smoothStep((ny - 0.92) / 0.10)
+        const lowerEnvelope = 1 - smoothStep((ny - 0.56) / 0.42)
+        // The mist lies thickest right on the water line.
+        const waterBand = Math.exp(-(((ny - 0.38) / 0.13) ** 2))
 
         for (let x = 0; x < fw; x++) {
           const nx = x / Math.max(1, fw - 1)
@@ -1467,22 +1469,23 @@ export function RareGroundEventLayer({ event, onComplete }: LayerProps) {
           const medium = fbm2D(driftX * 2.35 + 5.2, ny * 1.85 - t * 0.045, seed + 104.6)
           const detail = fbm2D(driftX * 4.6 + 1.4, ny * 3.2 + t * 0.055, seed + 151.9)
 
-          const ceiling = 0.17
+          const ceiling = 0.06
             + fbm1D(nx * 1.48 + t * 0.07 + id * 0.13, seed + 203.7) * 0.075
             + fbm1D(nx * 3.3 - t * 0.035, seed + 251.2) * 0.028
-          const verticalPresence = smoothStep((ny - ceiling) / 0.24) * lowerEnvelope
+          const verticalPresence = smoothStep((ny - ceiling) / 0.3) * lowerEnvelope
           const body = broad * 0.58 + medium * 0.30 + detail * 0.12
           const density = clamp01((body + 0.24) * 1.55) * verticalPresence
 
           const openPockets = smoothStep((fbm2D(nx * 1.12 - t * 0.055, ny * 0.72 + 6.4, seed + 319.5) + 0.20) / 0.72)
           const wisp = clamp01((medium + 0.25) * 1.45) * smoothStep((ny - 0.32) / 0.24)
-          const alpha = Math.pow(density, 1.28) * (0.48 + openPockets * 0.52) + wisp * 0.08
+          const lying = waterBand * clamp01((broad + 0.3) * 1.3) * (0.4 + openPockets * 0.6)
+          const alpha = Math.pow(density, 1.28) * (0.42 + openPockets * 0.58) * 0.8 + wisp * 0.06 + lying * 0.55
 
           const i = (y * fw + x) * 4
-          data[i] = 143
-          data[i + 1] = 155
-          data[i + 2] = 162
-          data[i + 3] = Math.round(clamp01(alpha) * 24)
+          data[i] = 158
+          data[i + 1] = 172
+          data[i + 2] = 184
+          data[i + 3] = Math.round(clamp01(alpha) * 84)
         }
       }
 
@@ -1496,48 +1499,26 @@ export function RareGroundEventLayer({ event, onComplete }: LayerProps) {
       fogField = null
     }
 
+    // Mist on the lake: it lies on the water, laps up into the shore forest
+    // and drifts slowly, faintly moonlit. Drawn above the land.
     const drawFog = (elapsed: number, id: number) => {
       const duration = 86_000
       const fade = smoothStep(Math.min(elapsed / 12_000, (duration - elapsed) / 14_000))
       if (fade <= 0) return
       const floor = worldBaseY(height)
-      const waterY = standingWaterSurfaceY(height)
-      const fogTop = Math.min(floor - 7, Number.isFinite(waterY) ? waterY - 3 : floor - 7)
-      const depth = Math.min(86, Math.max(34, height * 0.09))
+      const lakeTop = lakeTopY(width, height)
+      const scale = Math.max(0.55, Math.min(1.3, height / 1080))
+      const top = lakeTop - 46 * scale
+      const depth = floor + 4 - top
 
       renderFogField(elapsed, id)
       if (!fogField) return
 
       ctx.save()
-      ctx.beginPath()
-      ctx.moveTo(0, fogTop - depth * 0.78)
-      const terrainStep = Math.max(8, width / 160)
-      for (let x = 0; x <= width + terrainStep; x += terrainStep) {
-        const px = Math.min(width, x)
-        ctx.lineTo(px, surfaceYAt(px, width, height) + 2)
-      }
-      ctx.lineTo(width, fogTop - depth * 0.78)
-      ctx.closePath()
-      ctx.clip()
-
       ctx.globalAlpha = fade
       ctx.imageSmoothingEnabled = true
-      ctx.drawImage(
-        fogField.canvas,
-        -width * 0.035,
-        fogTop - depth * 0.72,
-        width * 1.07,
-        depth * 1.42,
-      )
+      ctx.drawImage(fogField.canvas, -width * 0.035, top, width * 1.07, depth)
 
-      // A near-ground moisture shelf makes the field settle into the landscape
-      // without revealing a flat geometric band.
-      const shelf = ctx.createLinearGradient(0, fogTop - depth * 0.18, 0, fogTop + depth * 0.50)
-      shelf.addColorStop(0, 'rgba(145,158,165,0)')
-      shelf.addColorStop(0.56, `rgba(145,158,165,${0.010 * fade})`)
-      shelf.addColorStop(1, 'rgba(145,158,165,0)')
-      ctx.fillStyle = shelf
-      ctx.fillRect(0, fogTop - depth * 0.20, width, depth * 0.72)
       ctx.restore()
     }
 

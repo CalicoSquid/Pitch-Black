@@ -859,7 +859,7 @@ function App() {
     ? aliveLayers
     : layers
   const displayLayers: LayerState = testMode === 'fog'
-    ? { moon: false, storm: false, fireflies: false }
+    ? { moon: true, storm: false, fireflies: false }
     : testMode === 'storm'
       ? { moon: true, storm: true, fireflies: false }
     : testMode === 'moon-veil' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin'
