@@ -1661,3 +1661,9 @@ html[data-render-quality="low"] .utility-panel {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+
+/* v2 — the morning card: what happened in your world while you slept. */
+.morning-card-body { display: grid; gap: 16px; }
+.morning-card-seen { margin: 0; font-size: clamp(17px, 3.6vw, 20px); line-height: 1.6; color: #e6ddd2; }
+.morning-card-kept { margin: 0; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.055); font-size: 14px; line-height: 1.65; color: #a39c96; }
+.morning-card-rare { font-style: normal; color: #f3d2a2; text-shadow: 0 0 14px rgba(243, 190, 120, .35); }

@@ -40,11 +40,20 @@ function readSavedWorld(): WorldSeed | null {
   }
 }
 
+let visitorsOwn = true
+
+/** False when a ?seed=N world is open: someone else's night, or a recording. */
+export function isVisitorsOwnWorld() {
+  getWorldPlan()
+  return visitorsOwn
+}
+
 export function loadWorldSeed(): WorldSeed {
   if (typeof window === 'undefined') return { seed: 0, epoch: worldClock.wallNow() }
 
   const requested = new URLSearchParams(window.location?.search ?? '').get('seed')
   if (requested !== null && /^\d{1,10}$/.test(requested) && Number(requested) <= 0xffffffff) {
+    visitorsOwn = false
     return { seed: Number(requested), epoch: worldClock.wallNow() }
   }
 

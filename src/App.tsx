@@ -33,6 +33,8 @@ import { WorldBaseScene } from './scenes/WorldBaseScene'
 import { saveWorld } from './world/worldState'
 import { ClockDisplay } from './ui/ClockDisplay'
 import { SleepTimerDialog } from './ui/SleepTimerDialog'
+import { MorningCardDialog } from './ui/MorningCard'
+import { useMorningCard } from './ui/useMorningCard'
 import { SunriseDialog, SunriseWakeActions } from './sunrise/SunriseDialog'
 import { SunriseLayer } from './sunrise/SunriseLayer'
 import { useSunriseAlarm } from './sunrise/useSunriseAlarm'
@@ -666,6 +668,8 @@ function App() {
     setSunriseSetupOpen(sunrisePanelOpen)
   }, [sunrisePanelOpen, setSunriseSetupOpen])
 
+  const morningCard = useMorningCard({ enabled: testMode === null && !firstVisit, sunriseLifecycle: sunrise.runtime.lifecycle })
+
   // Adjust transient UI with the lifecycle before children render the new phase.
   const [previousSunriseLifecycle, setPreviousSunriseLifecycle] = useState(sunrise.runtime.lifecycle)
   if (previousSunriseLifecycle !== sunrise.runtime.lifecycle) {
@@ -1002,6 +1006,7 @@ function App() {
         onCancel={cancelSleepTimer}
       />
       <SunriseWakeActions sunrise={sunrise} onManage={() => setSunrisePanelOpen(true)} />
+      <MorningCardDialog card={morningCard.card} onClose={morningCard.close} />
 
       <div hidden={showUtilities || sunrisePanelOpen || sleepTimerPanelOpen} className={`first-visit-whisper ${firstVisit ? 'visible' : ''}`} aria-hidden={!firstVisit}>
         <h1 className="first-visit-title">This Quiet World</h1>
@@ -1037,6 +1042,17 @@ function App() {
             <span className={`utility-menu-state ${sleepTimerActive ? 'active' : ''}`}>
               {sleepTimerActive ? `${formatSleepRemaining(sleepTimerRemaining)} left` : 'Off'}
             </span>
+          </button>
+          <button
+            type="button"
+            className="utility-menu-row"
+            onClick={() => { setShowUtilities(false); morningCard.openLatest() }}
+          >
+            <span className="utility-menu-copy">
+              <strong>While you slept</strong>
+              <small>What happened in your world</small>
+            </span>
+            <span className="utility-menu-state" aria-hidden="true">›</span>
           </button>
         </div>
 

@@ -5,9 +5,11 @@ import type { RareEventKind, RareEventState } from '../layers/RareEventLayers'
 import { pitchWorld } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
 import { getWorldPlan } from '../world/worldSeed'
+import { recordSighting } from '../world/nightLog'
 import {
   isClearSky,
   isHeroKind,
+  isNotable,
   lifeFitsPhase,
   rareFitsPhase,
   skyFitsPhase,
@@ -315,7 +317,10 @@ export function useAliveWorld({
         if (event.life.kind === 'lantern' && sceneRef.current === 'ember') return
         const { cancelledAt: _plannedExit, ...life } = event.life
         void _plannedExit // A hero arriving clears it live, through emitRareEvent.
-        if (emitAmbientLifeEvent({ ...life, id: event.id })) plannedEnd.set(event.id, event.endsAt)
+        if (emitAmbientLifeEvent({ ...life, id: event.id })) {
+          plannedEnd.set(event.id, event.endsAt)
+          if (isNotable(event)) recordSighting(event.id, event.at)
+        }
         return
       }
 
@@ -324,7 +329,10 @@ export function useAliveWorld({
       if (event.type === 'rare') {
         if (!rareFitsPhase(event.rare, shownPhase)) return
         if (event.rare === 'ground-fog' && (!autonomousRef.current || pitchWorld.wetness < 0.10)) return
-        if (emitRareEvent(event.rare, event.id)) plannedEnd.set(event.id, event.endsAt)
+        if (emitRareEvent(event.rare, event.id)) {
+          plannedEnd.set(event.id, event.endsAt)
+          if (isNotable(event)) recordSighting(event.id, event.at)
+        }
         return
       }
 
