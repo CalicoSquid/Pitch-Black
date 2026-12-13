@@ -58,6 +58,10 @@ type WakeLockNavigator = Navigator & {
   }
 }
 
+function isOwlEvent(kind: string) {
+  return kind === 'owl' || kind === 'owl-army' || kind === 'owl-ufo'
+}
+
 type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin'
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
@@ -958,7 +962,7 @@ function App() {
     >
       <div className="scene-layer">
         {(aliveRuntimeOn || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || (testMode === 'elements' && elementsScene === 'calm')) && <AliveNightSky phase={testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' ? 'calm' : alivePhase} />}
-        {worldEventsActive && aliveRareEvents.filter((event) => event.kind !== 'ground-fog').map((event) => (
+        {worldEventsActive && aliveRareEvents.filter((event) => event.kind !== 'ground-fog' && !isOwlEvent(event.kind)).map((event) => (
           <RareSkyEventLayer
             key={`alive-rare-sky-${event.kind}-${event.id}-${event.replay ?? 0}`}
             event={event}
@@ -966,13 +970,6 @@ function App() {
             onComplete={completeAliveRareEvent}
           />
         ))}
-        {testOwlEvent && (
-          <RareSkyEventLayer
-            key={`test-owl-${testOwlEvent.id}`}
-            event={testOwlEvent}
-            soundOn={soundOn}
-          />
-        )}
         {testAuroraEvent && (
           <RareSkyEventLayer
             key={`test-aurora-${testAuroraEvent.id}`}
@@ -989,6 +986,22 @@ function App() {
         )}
         <GlobalMoon visible={displayLayers.moon} halo={worldEventsActive && displayLayers.moon && moonHalo} />
         <NightLandLayer visible={displayScene !== 'black'} moonVisible={displayLayers.moon} scene={displayScene} forceGlimpse={testMode === 'land' || testMode === 'elements'} cabinTest={testMode === 'cabin'} />
+        {/* Owls live on the land (the oak, the shore forest), so they draw above it. */}
+        {worldEventsActive && aliveRareEvents.filter((event) => isOwlEvent(event.kind)).map((event) => (
+          <RareSkyEventLayer
+            key={`alive-rare-owl-${event.kind}-${event.id}-${event.replay ?? 0}`}
+            event={event}
+            soundOn={soundOn}
+            onComplete={completeAliveRareEvent}
+          />
+        ))}
+        {testOwlEvent && (
+          <RareSkyEventLayer
+            key={`test-owl-${testOwlEvent.id}`}
+            event={testOwlEvent}
+            soundOn={soundOn}
+          />
+        )}
         {worldEventsActive && ambientLifeEvents.map((event) => (
           <AmbientLifeLayer
             key={`ambient-life-${event.kind}-${event.id}-${event.replay ?? 0}`}

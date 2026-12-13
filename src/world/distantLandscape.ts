@@ -310,6 +310,21 @@ export function shoreTreesPath(ctx: CanvasRenderingContext2D, width: number, hei
   ctx.closePath()
 }
 
+/**
+ * The owl's perch: a point on the great oak's bare branch over the water, and
+ * how big the tree is drawn (so the owl can be sized to match).
+ */
+export function owlPerch(width: number, height: number) {
+  const { x, y, size } = geometryFor(width, height).greatTree
+  // A point most of the way out along the branch's curve.
+  const t = 0.62
+  const p0 = [x + size * 0.05, y - size * 0.5]
+  const p1 = [x + size * 0.45, y - size * 0.56]
+  const p2 = [x + size * 0.78, y - size * 0.47]
+  const along = (a: number, b: number, c: number) => (1 - t) * (1 - t) * a + 2 * (1 - t) * t * b + t * t * c
+  return { x: along(p0[0], p1[0], p2[0]), y: along(p0[1], p1[1], p2[1]), size }
+}
+
 /** Where the cabin stands: x is its middle, y its doorstep, size its half-width. */
 export function cabinSpot(width: number, height: number) {
   return geometryFor(width, height).cabin

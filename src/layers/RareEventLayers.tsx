@@ -7,6 +7,7 @@ import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
 import { worldClock } from '../world/worldClock'
 
 import { holdLandLight } from '../world/landLight'
+import { owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
 
 export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-storm' | 'ground-fog' | 'impossible-star' | 'owl' | 'owl-army' | 'owl-ufo'
 
@@ -743,6 +744,11 @@ function drawSupernova(ctx: CanvasRenderingContext2D, width: number, height: num
   ctx.restore()
 }
 
+/** How far above the branch the eyes sit, scaled with the tree. */
+function owlEyeLift(treeSize: number) {
+  return Math.max(4, treeSize * 0.075)
+}
+
 function owlBlinkOpen(elapsed: number, center: number, halfWidth: number) {
   const distance = Math.abs(elapsed - center)
   if (distance >= halfWidth) return 1
@@ -761,13 +767,12 @@ function drawOwl(ctx: CanvasRenderingContext2D, width: number, height: number, e
   // Keep the sighting away from dead-centre so it feels discovered rather than
   // presented. The eyes sit just above the live local terrain, not at a fixed
   // screen coordinate, so snow/water aftermath still belongs to the world.
-  const leftSide = seededFrac(id * 17.3 + 3.2) < 0.5
-  const xBand = seededFrac(id * 11.7 + 8.4)
-  const centerX = width * (leftSide ? 0.17 + xBand * 0.20 : 0.63 + xBand * 0.20)
-  const terrainY = surfaceYAt(centerX, width, height)
-  const perchLift = 17 + seededFrac(id * 23.9 + 1.7) * 15
+  // The owl lives on the great oak's bare branch over the water: only its
+  // eyes show, sitting just above the branch.
+  const perch = owlPerch(width, height)
+  const centerX = perch.x
   const shift = smoothStep((elapsed - 4_550) / 700)
-  const centerY = Math.min(height * 0.77, terrainY - perchLift - shift * 0.8)
+  const centerY = perch.y - owlEyeLift(perch.size) - shift * 0.8
   const spacing = Math.max(9.5, Math.min(15.5, width * 0.0105))
   const eyeRadiusX = Math.max(1.8, Math.min(2.8, width * 0.0020))
   const eyeRadiusY = eyeRadiusX * 0.67
@@ -843,10 +848,11 @@ function drawOwlArmy(ctx: CanvasRenderingContext2D, width: number, height: numbe
     const lane = i / 9
     const jitter = (seededFrac(id * 41.7 + i * 13.9 + 2.4) - 0.5) * 0.055
     const x = width * Math.max(0.065, Math.min(0.935, 0.085 + lane * 0.83 + jitter))
-    const terrainY = surfaceYAt(x, width, height)
+    // Twenty eyes looking out from the shore forest, at every depth of it.
+    const cover = shoreCoverY(x, width, height)
+    const ground = shoreTrackY(x, width, height)
     const depth = seededFrac(id * 53.1 + i * 17.2 + 9.6)
-    const lift = 15 + depth * 39
-    const y = Math.min(height * 0.78, terrainY - lift)
+    const y = Math.min(ground - 3, cover + Math.max(3, (ground - cover) * (0.2 + depth * 0.55)))
     const scale = 0.66 + seededFrac(id * 29.4 + i * 7.7 + 6.1) * 0.48
     const spacing = Math.max(7.2, Math.min(13.8, width * 0.0088)) * scale
     const eyeRx = Math.max(1.45, Math.min(2.45, width * 0.00175)) * scale
@@ -886,12 +892,12 @@ function drawOwlUfo(ctx: CanvasRenderingContext2D, width: number, height: number
   const duration = 15_600
   if (elapsed < 0 || elapsed > duration) return
 
-  const leftSide = seededFrac(id * 17.3 + 3.2) < 0.5
-  const xBand = seededFrac(id * 11.7 + 8.4)
-  const perchX = width * (leftSide ? 0.17 + xBand * 0.20 : 0.63 + xBand * 0.20)
-  const terrainY = surfaceYAt(perchX, width, height)
-  const perchLift = 17 + seededFrac(id * 23.9 + 1.7) * 15
-  const baseY = Math.min(height * 0.77, terrainY - perchLift)
+  // The craft comes for the owl on its branch.
+  const perch = owlPerch(width, height)
+  const leftSide = perch.x < width / 2
+  const perchX = perch.x
+  const terrainY = perch.y
+  const baseY = perch.y - owlEyeLift(perch.size)
 
   const hoverX = Math.max(width * 0.10, Math.min(width * 0.90, perchX + (leftSide ? width * 0.018 : -width * 0.018)))
   const hoverY = Math.max(height * 0.13, Math.min(height * 0.43, baseY - Math.max(88, height * 0.19)))
@@ -1381,7 +1387,9 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
     }
   }, [])
 
-  return <canvas ref={canvasRef} className="scene-canvas rare-sky-event-canvas" aria-hidden="true" />
+  // Owls live on the land, so their canvas sits above it; sky events stay behind the hills.
+  const onLand = event?.kind === 'owl' || event?.kind === 'owl-army' || event?.kind === 'owl-ufo'
+  return <canvas ref={canvasRef} className={`scene-canvas rare-sky-event-canvas${onLand ? ' rare-owl-canvas' : ''}`} aria-hidden="true" />
 }
 
 export function RareGroundEventLayer({ event, onComplete }: LayerProps) {

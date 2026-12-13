@@ -919,6 +919,10 @@
   z-index: 0;
 }
 
+.rare-sky-event-canvas.rare-owl-canvas {
+  z-index: 1;
+}
+
 .rare-ground-event-canvas {
   z-index: 1;
 }
