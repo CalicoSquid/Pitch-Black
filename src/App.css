@@ -1825,3 +1825,9 @@ html[data-render-quality="low"] .utility-panel {
 /* Seen from south of the equator the moon is the other way up. */
 .global-moon-svg.southern { transform: rotate(180deg); }
 .sky-moon { margin: -2px 4px 10px; font-size: 11px; letter-spacing: .02em; color: rgba(231,184,139,.55); }
+
+/* ?record=1: only the world reaches the video. */
+html[data-recording] :is(.first-visit-whisper, .shower-note, .sound-hint, .brand-whisper, .utility-panel, .control-dock, .sunrise-wake-actions, dialog) {
+  display: none !important;
+}
+html[data-recording], html[data-recording] * { cursor: none !important; }

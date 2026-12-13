@@ -48,6 +48,11 @@ const NAMES: Record<CardKind, { one: string; many: string }> = {
 
 const MAX_PHRASES = 5
 
+/** "an owl", "the night train": one of a kind, as the card names it. */
+export function nameOne(kind: CardKind) {
+  return NAMES[kind].one
+}
+
 export function cardKind(event: PlannedEvent): CardKind | null {
   if (event.type === 'rare') return event.rare === 'ground-fog' ? null : event.rare
   if (event.type === 'life') return event.life.kind === 'airplane' ? null : event.life.kind

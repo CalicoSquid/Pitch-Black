@@ -40,6 +40,7 @@ import { SunriseLayer } from './sunrise/SunriseLayer'
 import { useSunriseAlarm } from './sunrise/useSunriseAlarm'
 import { realClock, worldClock } from './world/worldClock'
 import { useShowerNote } from './ui/useShowerNote'
+import { recording } from './recordMode'
 
 type WakeLockSentinelLike = {
   release: () => Promise<void>
@@ -220,7 +221,7 @@ function App() {
   // opt-out; a black base with Moon/Storm/Fireflies is still a composed world.
   const manualBlack = !aliveOn && scene === 'black' && !layers.moon && !layers.storm && !layers.fireflies
   const worldEventsActive = testMode === null && !manualBlack
-  const showerNote = useShowerNote(worldEventsActive)
+  const showerNote = useShowerNote(worldEventsActive && !recording)
   const [showUtilities, setShowUtilities] = useState(false)
   // The sky picker opens from the sky chip on the dock.
   const [skyOpen, setSkyOpen] = useState(false)
@@ -236,7 +237,7 @@ function App() {
   const [alarmWakeLockRequested, setAlarmWakeLockRequested] = useState(false)
   const [wakeLockSupported] = useState(() => typeof navigator !== 'undefined' && 'wakeLock' in navigator)
   const [firstVisit, setFirstVisit] = useState(() => {
-    if (testMode) return false
+    if (testMode || recording) return false
     if (typeof window === 'undefined') return false
     try {
       return window.localStorage.getItem(FIRST_VISIT_STORAGE_KEY) !== '1'
@@ -346,7 +347,7 @@ function App() {
 
   // "Tap for sound": Sound is on, but the browser holds audio until the first
   // tap or key press. The hint fades on that first touch.
-  const [awaitingSoundTap, setAwaitingSoundTap] = useState(() => testMode === null && entryPreferences.soundOn)
+  const [awaitingSoundTap, setAwaitingSoundTap] = useState(() => testMode === null && !recording && entryPreferences.soundOn)
   useEffect(() => {
     if (!awaitingSoundTap) return
     const heard = () => setAwaitingSoundTap(false)
@@ -729,7 +730,7 @@ function App() {
     setSunriseSetupOpen(sunrisePanelOpen)
   }, [sunrisePanelOpen, setSunriseSetupOpen])
 
-  const morningCard = useMorningCard({ enabled: testMode === null && !firstVisit, sunriseLifecycle: sunrise.runtime.lifecycle })
+  const morningCard = useMorningCard({ enabled: testMode === null && !firstVisit && !recording, sunriseLifecycle: sunrise.runtime.lifecycle })
 
   // Adjust transient UI with the lifecycle before children render the new phase.
   const [previousSunriseLifecycle, setPreviousSunriseLifecycle] = useState(sunrise.runtime.lifecycle)

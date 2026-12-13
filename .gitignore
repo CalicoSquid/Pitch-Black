@@ -29,3 +29,6 @@ dist-ssr
 # Browser test artifacts
 test-results/
 playwright-report/
+
+# Recorded nights (scripts/record.mjs)
+/renders/
