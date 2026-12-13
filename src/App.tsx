@@ -875,7 +875,7 @@ function App() {
       : normalDisplayLayers
   const displayScene: Scene = testMode === 'elements'
     ? elementsScene
-    : testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'lotus' || testMode === 'bubbles'
+    : testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'lotus' || testMode === 'bubbles' || testMode === 'storm'
     ? 'rain'
     : testMode === 'snow-fade'
       ? (testSnowActive ? 'snow' : 'calm')

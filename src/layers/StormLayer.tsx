@@ -1,4 +1,4 @@
-import { seededFrac, clamp01, smoothStep, smoothPulse, fbm2D } from '../world/distantLandscape'
+import { seededFrac, clamp01, smoothStep, smoothPulse, fbm2D, distantRidgeY, drawLandSilhouette, lakeTopY } from '../world/distantLandscape'
 import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../rendering/canvasBudget'
 import { useEffect, useRef } from 'react'
 import type { Scene } from '../types'
@@ -404,6 +404,9 @@ export function StormLayer({
     let lastDepthRevealEventId = depthRevealEventIdRef.current
     let boltUntil = -1
     let boltPaths: BoltPath[] = []
+    // Far strikes (on the range, or inside the cloud) are hidden by the land;
+    // a ground strike is close, on our side of the lake, and drawn in front.
+    let boltBehindLand = false
     let canvasCleared = false
     let deepIdle = !activeRef.current && stormMix < 0.08
     let lastRumbleUpdate = 0
@@ -618,9 +621,15 @@ export function StormLayer({
             ? false
             : Math.random() < groundStrikeChanceRef.current
       if (forceGroundNow) forcedGroundStrikeDone = true
+      // Most strikes that miss our ground hit the far range and vanish behind
+      // its ridge; the rest stay up in the cloud.
+      const onRange = !grounded && Math.random() < 0.6
       const targetY = grounded
         ? surfaceYAt(targetX, width, height)
-        : height * between(0.28, 0.62)
+        : onRange
+          ? distantRidgeY(targetX, width, height, 'far') + height * 0.02
+          : height * between(0.28, 0.5)
+      boltBehindLand = !grounded
       const strength = 0.40 + Math.random() * 0.60
       const startX = targetX + (Math.random() - 0.5) * width * 0.16
       const segments = 9
@@ -663,9 +672,13 @@ export function StormLayer({
       boltUntil = time + 210
       // Only an occasional strong strike exposes the hidden landscape. The
       // cooldown prevents a burst of lightning from repeating the trick.
-      if (time >= nextNaturalDepthReveal && strength > 0.89 && Math.random() < 0.13) {
+      if (time >= nextNaturalDepthReveal && strength > 0.8 && Math.random() < 0.3) {
         triggerDepthReveal(time)
-        nextNaturalDepthReveal = time + between(105_000, 195_000)
+        nextNaturalDepthReveal = time + between(60_000, 120_000)
+      } else if (grounded) {
+        // A strike this close lights the land around it for an instant: a
+        // faint glimpse, not the full reveal.
+        lightTheLand('lightning', 0.22 + strength * 0.16)
       }
       if (grounded) {
         strikeWorld(targetX, strength)
@@ -860,24 +873,44 @@ export function StormLayer({
 
       const forcedVisualMix = time < forcedVisualUntil ? 1 : 0
       const visualMix = Math.max(stormMix, forcedVisualMix)
+      // The flash is brightest low down, behind the range, so every strike
+      // throws the mountains up black against a white sky.
+      const horizon = lakeTopY(width, height)
       if (flash > 0) {
-        ctx.fillStyle = `rgba(205, 218, 229, ${0.085 * flash * visualMix})`
-        ctx.fillRect(0, 0, width, height)
+        const a = flash * visualMix
+        const sky = ctx.createLinearGradient(0, 0, 0, horizon)
+        sky.addColorStop(0, `rgba(205, 218, 229, ${(0.06 * a).toFixed(4)})`)
+        sky.addColorStop(0.62, `rgba(214, 224, 234, ${(0.15 * a).toFixed(4)})`)
+        sky.addColorStop(1, `rgba(220, 228, 236, ${(0.2 * a).toFixed(4)})`)
+        ctx.fillStyle = sky
+        ctx.fillRect(0, 0, width, horizon)
+        ctx.fillStyle = `rgba(205, 218, 229, ${(0.05 * a).toFixed(4)})`
+        ctx.fillRect(0, horizon, width, height - horizon)
       }
 
       stormSignal.flash = flash * stormMix
 
-      if (time < boltUntil && boltPaths.length > 0) {
-        const fade = Math.max(0, (boltUntil - time) / 210) * visualMix
-        for (const path of boltPaths) {
-          if (path.points.length < 2) continue
-          ctx.beginPath()
-          ctx.moveTo(path.points[0].x, path.points[0].y)
-          for (let i = 1; i < path.points.length; i++) ctx.lineTo(path.points[i].x, path.points[i].y)
-          ctx.strokeStyle = `rgba(225, 234, 240, ${path.alpha * fade})`
-          ctx.lineWidth = path.width
-          ctx.stroke()
-        }
+      const boltFade = time < boltUntil ? Math.max(0, (boltUntil - time) / 210) * visualMix : 0
+      if (boltBehindLand) drawBolts(boltFade)
+      // The land stands in front of the clouds, the flash and far strikes.
+      if (sceneRef.current !== 'black') {
+        ctx.globalCompositeOperation = 'destination-out'
+        drawLandSilhouette(ctx, width, height)
+        ctx.globalCompositeOperation = 'source-over'
+      }
+      if (!boltBehindLand) drawBolts(boltFade)
+    }
+
+    const drawBolts = (fade: number) => {
+      if (fade <= 0 || boltPaths.length === 0) return
+      for (const path of boltPaths) {
+        if (path.points.length < 2) continue
+        ctx.beginPath()
+        ctx.moveTo(path.points[0].x, path.points[0].y)
+        for (let i = 1; i < path.points.length; i++) ctx.lineTo(path.points[i].x, path.points[i].y)
+        ctx.strokeStyle = `rgba(225, 234, 240, ${path.alpha * fade})`
+        ctx.lineWidth = path.width
+        ctx.stroke()
       }
     }
 
