@@ -231,7 +231,9 @@ function Lantern({
     const pauseBDuration = 0.006 + seeded(seed + 6.3) * 0.014
     const totalPaused = pauseADuration + pauseBDuration
     const elapsedBeforeMount = Math.max(0, worldClock.wallNow() - (initial.startedAt ?? worldClock.wallNow()))
-    const startedAt = worldClock.now() - elapsedBeforeMount
+    // Not const: a walker who stops to look at a fire and then walks on
+    // resumes the crossing from where they stood.
+    let startedAt = worldClock.now() - elapsedBeforeMount
     let raf = 0
     let lastPublished = 0
     let lastX = direction > 0 ? -window.innerWidth * 0.065 : window.innerWidth * 1.065
@@ -239,7 +241,13 @@ function Lantern({
     let lastRenderDirection = direction
     let seenOwlHootVersion = ambientInteractionSignal.owlHootVersion
     let seenIgnitionVersion = lightningIgnitionSignal.version
-    let reaction: 'none' | 'panic' | 'fire-turning' | 'fire-running' | 'fire-trapped' = 'none'
+    let reaction: 'none' | 'panic' | 'fire-looking' | 'fire-turning' | 'fire-running' | 'fire-trapped' = 'none'
+    // The fire being looked at, and whether it was close enough to matter.
+    let lookFireX = 0
+    let lookIsNear = false
+    let pendingFireX: number | null = null
+    // The test reaction imagines a fire that isn't in the world's fire field.
+    let lookForced = false
     let reactionStartedAt = 0
     let reactionStartX = lastX
     let reactionStartStepIndex = 0
@@ -351,7 +359,24 @@ function Lantern({
       return null
     }
 
+    // Seeing fire: stop and lift the lamp toward it first. A far fire earns a
+    // look and then the walk goes on; a near one is weighed after the look.
     const beginFireDecision = (time: number, width: number, latestFireX?: number) => {
+      if (reaction === 'panic') return
+      if (typeof latestFireX === 'number' && reaction === 'none') {
+        rememberFire(latestFireX, width)
+        reactionStartedAt = time
+        reactionStartX = lastX
+        reactionStartStepIndex = lastStepIndex
+        lookFireX = latestFireX
+        lookIsNear = Math.abs(latestFireX - lastX) < width * 0.42
+        reaction = 'fire-looking'
+        return
+      }
+      decideFire(time, width, latestFireX)
+    }
+
+    const decideFire = (time: number, width: number, latestFireX?: number) => {
       if (reaction === 'panic') return
       if (typeof latestFireX === 'number') rememberFire(latestFireX, width)
 
@@ -410,14 +435,24 @@ function Lantern({
 
         const ignitionVersion = lightningIgnitionSignal.version
         if (ignitionVersion !== seenIgnitionVersion) {
-          if (reaction !== 'panic') beginFireDecision(time, width, lightningIgnitionSignal.x)
           seenIgnitionVersion = ignitionVersion
+          if (reaction !== 'panic') pendingFireX = lightningIgnitionSignal.x
+        }
+        // Only react once properly in view, so nobody turns back unseen at the edge.
+        if (pendingFireX !== null && progress > 0.06 && reaction !== 'panic' && reaction !== 'fire-looking') {
+          const fireX = pendingFireX
+          pendingFireX = null
+          if (reaction === 'none') beginFireDecision(time, width, fireX)
+          else decideFire(time, width, fireX)
         }
 
         if (!testReactionConsumed && reaction === 'none' && progress >= 0.28 && testReactionRef.current) {
           testReactionConsumed = true
           if (testReactionRef.current === 'owl') startOwlPanic(time)
-          else beginFireDecision(time, width, lastX + direction * width * 0.12)
+          else {
+            lookForced = true
+            beginFireDecision(time, width, lastX + direction * width * 0.12)
+          }
         }
 
         // A boxed-in walker keeps checking the actual persistent fire field. Rain
@@ -433,7 +468,7 @@ function Lantern({
         let stepPhase = natural.stepPhase
         let stepIndex = natural.stepIndex
         let walking = natural.walking
-        let reactionLabel: 'none' | 'panic' | 'turning' | 'returning' = 'none'
+        let reactionLabel: 'none' | 'panic' | 'turning' | 'returning' | 'looking' = 'none'
         let reactionFade = 1
 
         if (reaction === 'panic') {
@@ -464,6 +499,32 @@ function Lantern({
             if (p >= 1) {
               finish()
               return
+            }
+          }
+        } else if (reaction === 'fire-looking') {
+          const elapsed = time - reactionStartedAt
+          const lookMs = lookIsNear ? 1_300 : 2_200
+          reactionLabel = 'looking'
+          x = reactionStartX
+          renderDirection = lookFireX < reactionStartX ? -1 : 1
+          walking = false
+          stepPhase = 0.5
+          stepIndex = reactionStartStepIndex
+          // A near fire that is still burning: keep standing and watching for a
+          // while (rain usually wins), and only give up and turn back after that.
+          const burning = lookForced || fireStillActiveAt(lookFireX, width)
+          const waitMs = lookForced ? lookMs : 12_000
+          if (elapsed >= lookMs && lookIsNear && burning && elapsed < waitMs) {
+            // still watching
+          } else if (elapsed >= lookMs) {
+            if (lookIsNear && burning) {
+              renderDirection = lastRenderDirection
+              decideFire(time, width, lookForced ? lookFireX : undefined)
+              if ((reaction as string) === 'none') startedAt += elapsed
+            } else {
+              // Far, or already out: walk on from here.
+              startedAt += elapsed
+              reaction = 'none'
             }
           }
         } else if (reaction === 'fire-turning') {

@@ -53,7 +53,7 @@ export const ambientLanternSignal = {
   stepPhase: 0,
   stepIndex: 0,
   walking: true,
-  reaction: 'none' as 'none' | 'panic' | 'turning' | 'returning',
+  reaction: 'none' as 'none' | 'panic' | 'turning' | 'returning' | 'looking',
 }
 
 export const ambientInteractionSignal = {
@@ -74,7 +74,7 @@ export function publishAmbientLantern(
   stepPhase: number,
   stepIndex: number,
   walking: boolean,
-  reaction: 'none' | 'panic' | 'turning' | 'returning' = 'none',
+  reaction: 'none' | 'panic' | 'turning' | 'returning' | 'looking' = 'none',
 ) {
   ambientLanternSignal.active = alpha > 0.001
   ambientLanternSignal.id = id

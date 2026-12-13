@@ -49,7 +49,7 @@ function drawAmbientLantern(
   const bodySway = alternatingFoot * transfer * swayAmount
   const handSwing = alternatingFoot * Math.sin(gaitPhase * Math.PI + 0.16 + phaseSkew) * swingAmount
   const handHeight = (15.6 + seeded(seed + 1.3) * 2.8) * scale
-  const lanternOffsetX = direction * (4.4 + seeded(seed + 4.4) * 1.5) + handSwing * 1.72 * scale
+  const lanternOffsetX = direction * (4.4 + seeded(seed + 4.4) * 1.5 + (signal.reaction === 'looking' ? 2.6 : 0)) + handSwing * 1.72 * scale
   const startleJolt = signal.reaction === 'panic' && !signal.walking ? -1.9 * scale : 0
   const lanternBob = signal.walking
     ? (-transfer * 1.28 * bobAmount + plant * 0.18) * scale
@@ -66,7 +66,9 @@ function drawAmbientLantern(
   if (pooled && Math.max(waterFill, iceFill) > 0.05) surfaceY = Math.min(surfaceY, waterY)
 
   const lanternX = centerX + lanternOffsetX
-  const lanternY = surfaceY - handHeight + lanternBob
+  // Looking at a fire: the lamp is lifted and held out toward it.
+  const lookLift = signal.reaction === 'looking' ? -4.2 * scale : 0
+  const lanternY = surfaceY - handHeight + lanternBob + lookLift
   const alpha = signal.alpha
   const warmAlpha = alpha * (0.74 + seeded(seed + 5.7) * 0.12)
   const coreRadius = (1.85 + seeded(seed + 8.2) * 0.24) * scale
