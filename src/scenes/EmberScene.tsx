@@ -14,6 +14,7 @@ import {
   worldIndexAt,
 } from '../world/worldState'
 import { realClock, worldClock } from '../world/worldClock'
+import { fbm2D } from '../world/distantLandscape'
 
 export function EmberScene({
   speed,
@@ -102,6 +103,8 @@ export function EmberScene({
     const sparks: Array<{ x: number; y: number; vx: number; vy: number; life: number; size: number }> = []
     const steam: Array<{ x: number; y: number; vx: number; vy: number; life: number; size: number; opacity: number }> = []
     const smoke: Array<{ x: number; y: number; vx: number; vy: number; life: number; size: number }> = []
+    // Embers lifting off the flames into the dark.
+    const motes: Array<{ x: number; y: number; vx: number; vy: number; life: number; size: number; seed: number }> = []
     let lastLightningVersion = lightningGroundStrikeSignal.version
     let lastWorldResetVersion = worldResetSignal.version
 
@@ -869,6 +872,175 @@ export function EmberScene({
       fragments.length = fragmentWrite
     }
 
+    const CELL = 6
+    const heatAtX = (x: number) => {
+      const f = x / CELL
+      const i = Math.max(0, Math.min(fire.length - 2, Math.floor(f)))
+      const k = Math.max(0, Math.min(1, f - i))
+      return {
+        heat: fire[i] * (1 - k) + fire[i + 1] * k,
+        char: residue[i] * (1 - k) + residue[i + 1] * k,
+        surface: fireSurfaceYAtIndex(i) * (1 - k) + fireSurfaceYAtIndex(i + 1) * k,
+      }
+    }
+
+    /**
+     * The fire, drawn for a black screen: a warm glow pooled on the ground,
+     * irregular tongues of flame that sway and lick and part, embers lifting
+     * into the dark, and patchy coals where it has burned down. Additive light
+     * throughout, so overlapping flames brighten instead of stacking shapes.
+     */
+    const drawFlames = (t: number, dt: number) => {
+      const n = fire.length
+      if (n < 3) return
+
+      // Burned ground: a dark scorch under everything.
+      for (let i = 1; i < n - 1; i += 2) {
+        const char = residue[i]
+        if (char < 0.05) continue
+        const x = Math.min(width, i * CELL)
+        ctx.beginPath()
+        ctx.ellipse(x, fireSurfaceYAtIndex(i) + 1.6, 7 + char * 4, 2 + char * 2.2, 0, 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(14, 7, 6, ${Math.min(0.4, 0.08 + char * 0.24)})`
+        ctx.fill()
+      }
+
+      ctx.save()
+      ctx.globalCompositeOperation = 'lighter'
+
+      // 1. Glow pooled on the ground, breathing slowly.
+      let front = 0
+      for (let i = 1; i < n - 1; i += 3) {
+        const heat = fire[i]
+        const char = residue[i]
+        const warmth = heat + Math.max(0, char - 0.1) * 0.3
+        if (warmth < 0.02) continue
+        front += Math.max(0, heat - char * 0.18)
+        const x = Math.min(width, i * CELL)
+        const y = fireSurfaceYAtIndex(i)
+        const breathe = 0.82 + 0.18 * fbm2D(t * 0.6, i * 0.11, 9.1)
+        const reach = 12 + warmth * 46
+        ctx.save()
+        ctx.translate(x, y - 1)
+        ctx.scale(1, 0.5)
+        const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, reach)
+        glow.addColorStop(0, `rgba(255, 120, 46, ${Math.min(0.16, warmth * 0.16 * breathe).toFixed(4)})`)
+        glow.addColorStop(0.5, `rgba(190, 60, 22, ${Math.min(0.06, warmth * 0.05 * breathe).toFixed(4)})`)
+        glow.addColorStop(1, 'rgba(120, 30, 10, 0)')
+        ctx.fillStyle = glow
+        ctx.fillRect(-reach, -reach, reach * 2, reach * 2)
+        ctx.restore()
+      }
+
+      // 2. Coals: where it has burned down, glowing in patches that wander.
+      for (let i = 1; i < n - 1; i++) {
+        const char = residue[i]
+        const heat = fire[i]
+        if (char < 0.1 || heat > 0.3) continue
+        const vein = fbm2D(i * 0.21, t * 0.12, 33.3) * 0.5 + 0.5
+        const glow = char * (0.12 + Math.max(0, vein - 0.3) * 1.8)
+        if (glow < 0.03 || seeded(i * 5.3) < 0.3) continue
+        const x = Math.min(width, i * CELL) + (seeded(i * 13) - 0.5) * 9
+        const size = 0.6 + seeded(i * 2.9) * 1.1
+        const y = fireSurfaceYAtIndex(i) - 0.5
+        ctx.fillStyle = `rgba(255, ${Math.round(70 + glow * 90)}, 30, ${Math.min(0.7, glow * 1.1).toFixed(3)})`
+        ctx.beginPath()
+        ctx.ellipse(x, y, (1 + glow * 3) * size, (0.55 + glow * 0.8) * size, 0, 0, Math.PI * 2)
+        ctx.fill()
+      }
+
+      // 3. Flames: tongues at uneven spacing, each with its own height and sway.
+      const spacing = 7
+      const count = Math.ceil(width / spacing)
+      for (let k = 0; k < count; k++) {
+        const drift = fbm2D(t * 0.35, k * 0.9, 51.7) * 3
+        const x = (k + seeded(k * 3.1) * 0.9) * spacing + drift
+        const { heat, char, surface } = heatAtX(x)
+        // Smouldering ground still throws up the odd small flame.
+        const live = Math.max(heat - char * 0.18, char > 0.2 ? char * 0.09 : 0)
+        if (live < 0.02) continue
+        // Flames gather in clumps with gaps between, which drift slowly along.
+        const clump = fbm2D(x * 0.018 + 3.1, t * 0.12, 4.4) * 0.5 + 0.5
+        if (clump < 0.32 && live < 0.3) continue
+        // Height: the clump, a slow swell, and a fast individual flicker.
+        const swell = fbm2D(x * 0.012, t * 0.5, 12.9) * 0.5 + 0.5
+        const flicker = fbm2D(t * 3.1 + k * 0.37, k * 1.3, 77.1) * 0.5 + 0.5
+        const h = (3 + live * 44) * (0.3 + clump * 1.1) * (0.35 + swell * 0.7) * (0.45 + flicker * 0.9)
+        if (h < 2.5) continue
+        const w = (1.8 + live * 4.2) * (0.7 + seeded(k * 7.3) * 0.6)
+        const lean = (fbm2D(t * 0.8, k * 0.23, 5.5) * 0.5 + 0.18) * h * 0.45
+        const y = surface + 0.5
+        const strength = Math.min(1, 0.3 + live * 1.6)
+
+        const body = ctx.createLinearGradient(0, y, 0, y - h)
+        body.addColorStop(0, `rgba(255, 190, 110, ${(0.30 * strength).toFixed(3)})`)
+        body.addColorStop(0.35, `rgba(246, 112, 38, ${(0.24 * strength).toFixed(3)})`)
+        body.addColorStop(1, 'rgba(150, 34, 12, 0)')
+        ctx.fillStyle = body
+        ctx.beginPath()
+        ctx.moveTo(x - w, y)
+        ctx.bezierCurveTo(x - w * 1.15, y - h * 0.35, x + lean * 0.35 - w * 0.45, y - h * 0.72, x + lean, y - h)
+        ctx.bezierCurveTo(x + lean * 0.35 + w * 0.45, y - h * 0.72, x + w * 1.15, y - h * 0.35, x + w, y)
+        ctx.closePath()
+        ctx.fill()
+
+        // A small bright heart low in the flame.
+        if (live > 0.14) {
+          const ch = h * 0.42
+          const cw = w * 0.45
+          ctx.fillStyle = `rgba(255, 226, 168, ${(0.16 * strength).toFixed(3)})`
+          ctx.beginPath()
+          ctx.moveTo(x - cw, y)
+          ctx.quadraticCurveTo(x - cw, y - ch * 0.6, x + lean * 0.3, y - ch)
+          ctx.quadraticCurveTo(x + cw, y - ch * 0.6, x + cw, y)
+          ctx.closePath()
+          ctx.fill()
+        }
+
+        // Now and then a tip tears off and rises on its own.
+        if (flicker > 0.78 && live > 0.12) {
+          const lift = (flicker - 0.78) / 0.22
+          ctx.fillStyle = `rgba(250, 120, 44, ${(0.18 * strength * (1 - lift)).toFixed(3)})`
+          ctx.beginPath()
+          ctx.ellipse(x + lean * 1.2, y - h - 2 - lift * h * 0.5, w * 0.35, w * 0.6, 0, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+
+      // 4. Embers: lift off in proportion to the live flame front, drift, and wink out.
+      const dtScale = dt / 16.67
+      const want = front * 0.05 * dtScale
+      let spawn = Math.floor(want) + (Math.random() < want % 1 ? 1 : 0)
+      while (spawn-- > 0 && motes.length < 140) {
+        const i = 1 + Math.floor(Math.random() * (n - 2))
+        if (fire[i] - residue[i] * 0.18 < 0.08) continue
+        motes.push({
+          x: i * CELL + (Math.random() - 0.5) * CELL,
+          y: fireSurfaceYAtIndex(i) - 4 - Math.random() * 6,
+          vx: (Math.random() - 0.4) * 0.25,
+          vy: -(0.35 + Math.random() * 0.55),
+          life: 1,
+          size: 0.7 + Math.random() * 0.9,
+          seed: Math.random() * 100,
+        })
+      }
+      let write = 0
+      for (const mote of motes) {
+        mote.x += (mote.vx + fbm2D(t * 0.7, mote.seed, 3.3) * 0.25) * dtScale
+        mote.y += mote.vy * dtScale
+        mote.vy *= 1 - 0.004 * dtScale
+        mote.life -= (0.006 + rainMix * 0.02 + snowMix * 0.012) * dtScale
+        if (mote.life <= 0) continue
+        const wink = 0.6 + 0.4 * Math.sin(t * 9 + mote.seed)
+        ctx.fillStyle = `rgba(255, ${Math.round(120 + mote.life * 80)}, 60, ${(mote.life * 0.7 * wink).toFixed(3)})`
+        ctx.fillRect(mote.x, mote.y, mote.size, mote.size)
+        motes[write++] = mote
+      }
+      motes.length = write
+
+      ctx.restore()
+    }
+
     const drawFire = (time: number, dt: number, render: boolean) => {
       if (
         !hasIgnited &&
@@ -881,130 +1053,7 @@ export function EmberScene({
 
       const t = time * 0.001
 
-      if (render) for (let i = 1; i < fire.length - 1; i++) {
-        const heat = fire[i]
-        const char = residue[i]
-        if (heat < 0.02 && char < 0.03) continue
-
-        const x = Math.min(width, i * 6)
-        const surface = fireSurfaceYAtIndex(i)
-
-        if (char > 0.04) {
-          ctx.beginPath()
-          ctx.ellipse(x, surface + 1.6, 4.8 + char * 3.6, 2.2 + char * 2.6, 0, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(17, 8, 7, ${Math.min(0.42, 0.10 + char * 0.24)})`
-          ctx.fill()
-        }
-
-        if (heat > 0.025) {
-          // Soft terrain-hugging glow instead of obvious vertical red bars.
-          ctx.beginPath()
-          ctx.ellipse(x, surface - 0.8, 5.2 + heat * 5.5, 2.4 + heat * 2.6, 0, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(108, 26, 11, ${Math.min(0.26, heat * 0.18 + char * 0.08)})`
-          ctx.fill()
-
-          ctx.beginPath()
-          ctx.ellipse(x, surface - 0.7, 2.4 + heat * 2.6, 1.0 + heat * 0.85, 0, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(231, 102, 38, ${Math.min(0.56, heat * 0.36 + char * 0.10)})`
-          ctx.fill()
-
-          const frontness = Math.max(0, heat - residue[i] * 0.18)
-          if (frontness > 0.12 && i % 2 === 0) {
-            const flicker = 0.78 + Math.sin(t * 7.0 + i * 0.8) * 0.14 + seeded(i) * 0.10
-            const flameH = 5.5 + frontness * 16 * flicker
-            const flameW = 3.2 + frontness * 3.4
-
-            // Rounder, broader early flame front — less pointy, more terrain-hugging.
-            ctx.beginPath()
-            ctx.moveTo(x - flameW, surface)
-            ctx.bezierCurveTo(
-              x - flameW * 0.95, surface - flameH * 0.28,
-              x - flameW * 0.40, surface - flameH * 0.86,
-              x, surface - flameH * 0.82
-            )
-            ctx.bezierCurveTo(
-              x + flameW * 0.40, surface - flameH * 0.86,
-              x + flameW * 0.95, surface - flameH * 0.30,
-              x + flameW, surface
-            )
-            ctx.closePath()
-            ctx.fillStyle = `rgba(236, 104, 39, ${Math.min(0.40, frontness * 0.34)})`
-            ctx.fill()
-
-            ctx.beginPath()
-            ctx.moveTo(x - flameW * 0.52, surface - 0.3)
-            ctx.bezierCurveTo(
-              x - flameW * 0.35, surface - flameH * 0.24,
-              x - flameW * 0.12, surface - flameH * 0.62,
-              x, surface - flameH * 0.60
-            )
-            ctx.bezierCurveTo(
-              x + flameW * 0.12, surface - flameH * 0.62,
-              x + flameW * 0.35, surface - flameH * 0.26,
-              x + flameW * 0.50, surface - 0.3
-            )
-            ctx.closePath()
-            ctx.fillStyle = `rgba(255, 181, 97, ${Math.min(0.20, frontness * 0.16)})`
-            ctx.fill()
-          }
-        }
-
-        // Cooling char keeps a faint buried afterglow after the active front has passed.
-        if (char > 0.065 && heat < 0.20) {
-          const cooling = Math.max(0, 1 - heat / 0.20)
-          const glowPulse = 0.82 + Math.sin(t * 1.35 + i * 0.57) * 0.10 + seeded(i * 7) * 0.08
-          const glowAlpha = Math.min(0.17, (0.018 + char * 0.12) * cooling * glowPulse)
-
-          ctx.beginPath()
-          ctx.ellipse(
-            x + (seeded(i * 13) - 0.5) * 1.8,
-            surface - 0.25,
-            1.25 + char * 2.1,
-            0.42 + char * 0.52,
-            0,
-            0,
-            Math.PI * 2
-          )
-          ctx.fillStyle = `rgba(132, 39, 18, ${glowAlpha})`
-          ctx.fill()
-
-          if (char > 0.12 && seeded(i * 17) > 0.62) {
-            ctx.beginPath()
-            ctx.ellipse(
-              x + (seeded(i * 19) - 0.5) * 2.2,
-              surface - 0.45,
-              0.55 + char * 0.75,
-              0.30 + char * 0.24,
-              0,
-              0,
-              Math.PI * 2
-            )
-            ctx.fillStyle = `rgba(205, 70, 27, ${Math.min(0.15, glowAlpha * 1.35)})`
-            ctx.fill()
-          }
-        }
-
-        // Hot ember bed lingers behind the front.
-        if (char > 0.18) {
-          const pulse = 0.80 + Math.sin(t * 4.6 + i * 0.83) * 0.18 + seeded(i) * 0.10
-
-          // Brighter continuous fire line in the late ember state.
-          ctx.beginPath()
-          ctx.ellipse(x, surface - 0.6, 2.0 + char * 1.8, 0.65 + char * 0.35, 0, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(247, 116, 46, ${Math.min(0.44, char * 0.22 * pulse)})`
-          ctx.fill()
-
-          ctx.beginPath()
-          ctx.ellipse(x + (seeded(i * 3) - 0.5) * 2, surface - 0.4, 1.3 + char * 1.5, 0.60 + char * 0.48, 0, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(255, 124, 58, ${Math.min(0.72, char * 0.40 * pulse)})`
-          ctx.fill()
-
-          if (char > 0.35 && i % 3 === 0) {
-            ctx.fillStyle = `rgba(255, 189, 106, ${Math.min(0.30, char * 0.18 * pulse)})`
-            ctx.fillRect(x - 0.6, surface - 1.25, 1.5, 0.82)
-          }
-        }
-      }
+      if (render) drawFlames(t, dt)
 
       const dtScale = dt / 16.67
 
@@ -1102,7 +1151,7 @@ export function EmberScene({
       }
 
       const highMotion = (meteorStartedAt >= 0 && !impacted) || (impacted && time - impactAt < 1_450)
-      const hasTransientVisuals = fragments.length > 0 || sparks.length > 0 || steam.length > 0 || smoke.length > 0
+      const hasTransientVisuals = fragments.length > 0 || sparks.length > 0 || steam.length > 0 || smoke.length > 0 || motes.length > 0
       const fullyDormant = !hasIgnited && meteorStartedAt < 0 && !impacted && !emberPurgeActive && !hasTransientVisuals
 
       if (fullyDormant) {
