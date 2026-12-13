@@ -141,6 +141,42 @@ function drawMoonPath(ctx: CanvasRenderingContext2D, width: number, height: numb
 }
 
 /** Ice: a faint sheen of long still lines and a few hairline cracks. */
+/** The aurora's curtains, broken into slow green streaks on the water. */
+function drawAuroraOnWater(ctx: CanvasRenderingContext2D, width: number, height: number, level: number, water: { ice: number; chop: number }, now: number) {
+  if (level < 0.01) return
+  const top = lakeSurfaceY(width, height)
+  const depth = worldBaseY(height) - top
+  const seconds = now / 1000
+  const calm = 1 - water.chop * 0.6
+  ctx.save()
+  ctx.globalCompositeOperation = 'screen'
+  for (let i = 0; i < 7; i++) {
+    const seed = i * 5.3 + 1.1
+    const x = width * (0.06 + seededFrac(seed) * 0.88) + Math.sin(seconds * 0.11 + seed) * width * 0.02
+    const w = width * (0.025 + seededFrac(seed + 2.2) * 0.05)
+    const pulse = 0.55 + 0.45 * Math.sin(seconds * (0.16 + seededFrac(seed + 4.1) * 0.12) + seed * 3)
+    const a = level * pulse * calm * (water.ice > 0.5 ? 0.6 : 1) * 0.3
+    // Broken into rows that wobble, like any reflection on moving water,
+    // each row feathered at its sides and fading with depth.
+    const rows = Math.max(6, Math.round(depth / 3))
+    for (let r = 0; r < rows; r++) {
+      const v = r / rows
+      const y = top + v * depth
+      const wobble = Math.sin(seconds * 0.9 + r * 1.7 + seed) * w * 0.12 * (0.4 + water.chop)
+      const half = (w * (1 - v * 0.35)) / 2
+      const rowA = a * (1 - v) * (0.75 + 0.25 * Math.sin(r * 2.3 + seconds * 1.3 + seed))
+      const cx = x + wobble
+      const g = ctx.createLinearGradient(cx - half, 0, cx + half, 0)
+      g.addColorStop(0, 'rgba(120, 236, 168, 0)')
+      g.addColorStop(0.5, `rgba(120, 236, 168, ${rowA.toFixed(4)})`)
+      g.addColorStop(1, 'rgba(120, 236, 168, 0)')
+      ctx.fillStyle = g
+      ctx.fillRect(cx - half, y, half * 2, Math.max(1, depth / rows - 1))
+    }
+  }
+  ctx.restore()
+}
+
 function drawIce(ctx: CanvasRenderingContext2D, width: number, height: number, light: number, ice: number) {
   if (ice < 0.02) return
   const base = worldBaseY(height)
@@ -391,7 +427,9 @@ export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = fal
       ripples = ripples.filter((ripple) => now - ripple.born < ripple.life)
 
       lctx.clearRect(0, 0, width, height)
-      drawDistantDepth(lctx, width, height, lit.level, lit.kind === 'dawn', snow)
+      const tone = lit.kind === 'dawn' ? 'dawn' : lit.kind === 'aurora' ? 'aurora' : 'night'
+      drawDistantDepth(lctx, width, height, lit.level, tone, snow)
+      if (lit.kind === 'aurora') drawAuroraOnWater(lctx, width, height, lit.level, water, now)
       drawIce(lctx, width, height, Math.max(moonOnWater, lit.level), water.ice * Math.max(moonOnWater, lit.level))
       drawMoonPath(lctx, width, height, moonOnWater, water)
       drawRipples(lctx, width, height, moonOnWater, ripples, now)

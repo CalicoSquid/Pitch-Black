@@ -221,7 +221,9 @@ function renderAuroraField(field: AuroraFieldRuntime, elapsed: number) {
       const reach = 0.50 + valueNoise2D(nx * 1.72 + t * 0.08, 0.31 + t * 0.03, 443.9) * 0.34
       const lowerEnvelope = 1 - smoothStep((ny - reach) / 0.16)
       const body = clamp01((ridge * 0.76 + secondaryRidge * 0.31) * presence * breath)
-      const alpha = Math.pow(body, 1.18) * topEnvelope * lowerEnvelope * altitudeFade
+      // Soften the screen edges so no curtain is cut off hard against them.
+      const sides = smoothStep(nx / 0.07) * smoothStep((1 - nx) / 0.07)
+      const alpha = Math.pow(body, 1.18) * topEnvelope * lowerEnvelope * altitudeFade * (0.35 + sides * 0.65)
 
       // Magenta/violet exists only as a restrained high-altitude variation
       // inside the same field, never as a separate coloured ribbon.
@@ -253,6 +255,8 @@ function drawAurora(
   if (strength <= 0) return
 
   renderAuroraField(field, elapsed)
+  // The curtains light the snow and the lake below them.
+  holdLandLight('aurora', 0.46 * strength)
 
   const skyBottom = height * 0.82
   ctx.save()

@@ -382,6 +382,24 @@ const DAWN: Palette = {
   mirror: 0.7,
 }
 
+// Under an aurora: green light behind the range, green on the snow and the
+// mist, the lake holding the sky's colour.
+const AURORA: Palette = {
+  sky: [96, 214, 150, 0.2],
+  far: ['rgb(44, 74, 66)', 'rgb(20, 34, 32)'],
+  snow: 'rgba(170, 240, 200, 0.5)',
+  mid: 'rgb(11, 20, 19)',
+  near: 'rgb(2, 4, 4)',
+  mist: '140, 214, 176',
+  rim: '160, 246, 196',
+  fall: 'rgba(170, 236, 200, 0.2)',
+  mirror: 0.7,
+}
+
+export type LandTone = 'night' | 'dawn' | 'aurora'
+const PALETTES: Record<LandTone, Palette> = { night: NIGHT, dawn: DAWN, aurora: AURORA }
+const toneOf = (tone: LandTone | boolean): LandTone => tone === true ? 'dawn' : tone === false ? 'night' : tone
+
 function renderLit(ctx: CanvasRenderingContext2D, width: number, height: number, palette: Palette, snow: number) {
   const g = geometryFor(width, height)
   const base = worldBaseY(height)
@@ -622,10 +640,10 @@ function renderLit(ctx: CanvasRenderingContext2D, width: number, height: number,
 
 const litCache = new Map<string, HTMLCanvasElement>()
 
-function litPicture(width: number, height: number, dawn: boolean, snow: number) {
+function litPicture(width: number, height: number, tone: LandTone, snow: number) {
   const snowStep = snow < 0.15 ? 0 : snow < 0.6 ? 0.5 : 1
   const ratio = Math.min(2, window.devicePixelRatio || 1)
-  const key = `${width}x${height}@${ratio}:${dawn ? 'dawn' : 'night'}:${snowStep}`
+  const key = `${width}x${height}@${ratio}:${tone}:${snowStep}`
   let canvas = litCache.get(key)
   if (canvas) return canvas
   if (litCache.size > 6) litCache.clear()
@@ -635,7 +653,7 @@ function litPicture(width: number, height: number, dawn: boolean, snow: number) 
   const ctx = canvas.getContext('2d')
   if (ctx) {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
-    renderLit(ctx, width, height, dawn ? DAWN : NIGHT, snowStep)
+    renderLit(ctx, width, height, PALETTES[tone], snowStep)
   }
   litCache.set(key, canvas)
   return canvas
@@ -646,23 +664,24 @@ function litPicture(width: number, height: number, dawn: boolean, snow: number) 
  * switches to the sunrise palette (alpenglow on the snow, the dawn sky in the
  * lake). snow 0..1 dusts the forests.
  */
-export function drawDistantDepth(ctx: CanvasRenderingContext2D, width: number, height: number, power: number, dawn = false, snow = 0, now = worldClock.now()) {
+export function drawDistantDepth(ctx: CanvasRenderingContext2D, width: number, height: number, power: number, dawn: LandTone | boolean = false, snow = 0, now = worldClock.now()) {
+  const tone = toneOf(dawn)
   const reveal = smoothStep(clamp01(power))
   if (reveal < 0.002) return
-  const picture = litPicture(width, height, dawn, snow)
+  const picture = litPicture(width, height, tone, snow)
   ctx.save()
   ctx.globalAlpha = reveal
   ctx.drawImage(picture, 0, 0, width, height)
-  drawDriftingMist(ctx, width, height, dawn, now)
+  drawDriftingMist(ctx, width, height, tone, now)
   ctx.restore()
 }
 
 /** Banks of mist drifting slowly through the valley and along the shore.
  * Drawn live over the cached picture, at whatever alpha the reveal is at. */
-function drawDriftingMist(ctx: CanvasRenderingContext2D, width: number, height: number, dawn: boolean, now: number) {
+function drawDriftingMist(ctx: CanvasRenderingContext2D, width: number, height: number, tone: LandTone, now: number) {
   const g = geometryFor(width, height)
   const scale = Math.max(0.55, Math.min(1.3, height / 1080))
-  const tint = (dawn ? DAWN : NIGHT).mist
+  const tint = PALETTES[tone].mist
   let midTop = height
   for (let x = 0; x < g.top.mid.length; x += 4) midTop = Math.min(midTop, g.top.mid[x])
   const bands: Array<[number, number, number, number]> = [
