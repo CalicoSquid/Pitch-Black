@@ -1755,3 +1755,6 @@ html[data-render-quality="low"] .utility-panel {
 }
 .utility-panel.sky-panel { width: min(400px, calc(100vw - 24px)); padding: 16px; }
 .sky-panel .utility-section-title { margin-bottom: 10px; }
+/* Seen from south of the equator the moon is the other way up. */
+.global-moon-svg.southern { transform: rotate(180deg); }
+.sky-moon { margin: -2px 4px 10px; font-size: 11px; letter-spacing: .02em; color: rgba(231,184,139,.55); }

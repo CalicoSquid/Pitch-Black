@@ -1,43 +1,18 @@
-import { worldClock } from '../world/worldClock'
+import { litOutline } from '../world/moon'
+import { useMoon } from '../ui/useMoon'
+
 function buildMoonLitPath(phase: number) {
-  const cx = 100
-  const cy = 100
-  const radius = 96
-  const waxing = phase <= 0.5
-  const alpha = waxing ? phase * Math.PI * 2 : (1 - phase) * Math.PI * 2
-  const samples = 64
-  const left: Array<[number, number]> = []
-  const right: Array<[number, number]> = []
-
-  for (let i = 0; i <= samples; i++) {
-    const yNorm = -1 + (i / samples) * 2
-    const halfWidth = Math.sqrt(Math.max(0, 1 - yNorm * yNorm)) * radius
-    const y = cy + yNorm * radius
-
-    if (waxing) {
-      left.push([cx + halfWidth * Math.cos(alpha), y])
-      right.push([cx + halfWidth, y])
-    } else {
-      left.push([cx - halfWidth, y])
-      right.push([cx - halfWidth * Math.cos(alpha), y])
-    }
-  }
-
-  const points = [...left, ...right.reverse()]
-  if (points.length === 0) return ''
+  // The disc is drawn at the centre of a 200 x 200 box, radius 96.
+  const points = litOutline(phase).map(([x, y]) => [100 + x * 96, 100 + y * 96])
   return `M ${points[0][0].toFixed(2)} ${points[0][1].toFixed(2)} ` +
     points.slice(1).map(([x, y]) => `L ${x.toFixed(2)} ${y.toFixed(2)}`).join(' ') +
     ' Z'
 }
 
 export function GlobalMoon({ visible, halo = false }: { visible: boolean; halo?: boolean }) {
-  const now = worldClock.wallDate()
-  const synodic = 29.53058867
-  const knownNewMoon = Date.UTC(2000, 0, 6, 18, 14)
-  const days = (now.getTime() - knownNewMoon) / 86400000
-  const phase = ((days % synodic) + synodic) % synodic / synodic
-  const illumination = (1 - Math.cos(phase * Math.PI * 2)) / 2
-  const litPath = buildMoonLitPath(phase)
+  // The real moon for tonight's date, the right way up for this hemisphere.
+  const moon = useMoon()
+  const litPath = buildMoonLitPath(moon.phase)
 
   const opacity = visible ? 0.94 : 0
 
@@ -46,10 +21,11 @@ export function GlobalMoon({ visible, halo = false }: { visible: boolean; halo?:
       className={`global-moon ${halo && visible ? 'moon-halo' : ''}`}
       style={{ opacity }}
       aria-hidden={!visible}
-      aria-label={visible ? `Moon, ${Math.round(illumination * 100)} percent illuminated` : undefined}
+      aria-label={visible ? `Moon, ${moon.name}, ${Math.round(moon.illumination * 100)} percent illuminated` : undefined}
+      data-moon-phase={moon.phase.toFixed(3)}
     >
       <svg
-        className="global-moon-svg"
+        className={`global-moon-svg ${moon.southern ? 'southern' : ''}`}
         viewBox="0 0 200 200"
         role="img"
         aria-hidden="true"

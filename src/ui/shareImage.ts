@@ -3,6 +3,7 @@
 // page, so nothing about anyone's night leaves the device until they share it.
 
 import type { CardPhrase, MorningCardSummary } from '../world/morningCard'
+import { isSouthern, litOutline, localTimeZone, moonAt } from '../world/moon'
 import { rngFor } from '../world/worldPlan'
 import { formatCardTime } from './cardTime'
 
@@ -88,7 +89,7 @@ function setSpacing(ctx: CanvasRenderingContext2D, spacing: string) {
   if ('letterSpacing' in ctx) (ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = spacing
 }
 
-function drawSky(ctx: CanvasRenderingContext2D, seed: number) {
+function drawSky(ctx: CanvasRenderingContext2D, seed: number, moonTime: number) {
   const sky = ctx.createLinearGradient(0, 0, 0, HEIGHT)
   sky.addColorStop(0, '#040509')
   sky.addColorStop(0.62, '#0a0c13')
@@ -119,13 +120,28 @@ function drawSky(ctx: CanvasRenderingContext2D, seed: number) {
   const moonX = 830
   const moonY = 230
   const glow = ctx.createRadialGradient(moonX, moonY, 30, moonX, moonY, 260)
-  glow.addColorStop(0, 'rgba(240, 228, 208, .20)')
+  glow.addColorStop(0, `rgba(240, 228, 208, ${(0.05 + 0.15 * moonAt(moonTime).illumination).toFixed(3)})`)
   glow.addColorStop(1, 'rgba(240, 228, 208, 0)')
   ctx.fillStyle = glow
   ctx.fillRect(moonX - 260, moonY - 260, 520, 520)
-  ctx.fillStyle = '#efe5d4'
+  // That night's real moon: a dark disc, faint earthshine, then the lit part.
+  const moon = moonAt(moonTime)
+  const turn = isSouthern(localTimeZone()) ? -1 : 1
+  ctx.fillStyle = '#07080c'
   ctx.beginPath()
   ctx.arc(moonX, moonY, 44, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = 'rgba(239, 229, 212, .07)'
+  ctx.fill()
+  ctx.fillStyle = '#efe5d4'
+  ctx.beginPath()
+  litOutline(moon.phase).forEach(([x, y], i) => {
+    const px = moonX + x * 44 * turn
+    const py = moonY + y * 44 * turn
+    if (i === 0) ctx.moveTo(px, py)
+    else ctx.lineTo(px, py)
+  })
+  ctx.closePath()
   ctx.fill()
 
   // Two lines of hills, then still water.
@@ -165,7 +181,7 @@ export async function renderShareImage(card: MorningCardSummary, link: string, s
   canvas.height = HEIGHT
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('No canvas here')
-  drawSky(ctx, seed)
+  drawSky(ctx, seed, card.to)
 
   ctx.textBaseline = 'alphabetic'
 

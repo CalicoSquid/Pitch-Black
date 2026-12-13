@@ -33,6 +33,7 @@ import { saveWorld } from './world/worldState'
 import { ClockDisplay } from './ui/ClockDisplay'
 import { SleepTimerDialog } from './ui/SleepTimerDialog'
 import { MorningCardDialog } from './ui/MorningCard'
+import { useMoon } from './ui/useMoon'
 import { useMorningCard } from './ui/useMorningCard'
 import { SunriseDialog, SunriseWakeActions } from './sunrise/SunriseDialog'
 import { SunriseLayer } from './sunrise/SunriseLayer'
@@ -913,6 +914,7 @@ function App() {
     : null
   const sleepTimerActive = sleepTimerEndAt !== null
   const blackoutActive = !aliveRuntimeOn && displayScene === 'black' && !showClock && !displayLayers.moon && !displayLayers.storm && !displayLayers.fireflies
+  const moon = useMoon()
   // The sky chip says what the sky is doing: this world's weather, or the scene picked.
   const skyChip: { icon: React.ReactNode; name: string; detail: string | null } = aliveOn
     ? { icon: <Orbit size={17} strokeWidth={1.5} />, name: 'This world', detail: SKY_WORDS[alivePhase] }
@@ -1109,6 +1111,7 @@ function App() {
       >
         <div className="utility-section">
           <div className="utility-section-title">Sky</div>
+          <p className="sky-moon">Tonight’s moon: {moon.name}, {Math.round(moon.illumination * 100)}% lit</p>
           <div className="sky-choices" role="group" aria-label="Choose the sky">
             <button type="button" className={`sky-choice ${aliveOn ? 'active' : ''}`} onClick={() => { if (!aliveOn) toggleAlive() }} aria-label="This world: let it live on its own" aria-pressed={aliveOn}>
               <Orbit size={17} strokeWidth={1.5} />
