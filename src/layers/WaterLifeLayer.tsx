@@ -10,9 +10,12 @@ import {
   pitchWorld,
   standingWaterSurfaceY,
   stormSignal,
+  worldBaseY,
   worldIndexAt,
 } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
+import { lakeTopY } from '../world/distantLandscape'
+import { lakeSignal } from '../world/landLight'
 
 type WaterLifeTestMode = 'lotus' | 'bubbles' | null
 
@@ -149,7 +152,6 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
     let disposed = false
     let canvasCleared = true
     let previousHadBubbles = false
-    let previousWaterY = Number.NaN
     let lotusId = 1
     let nextLotusAt = worldClock.now() + 45_000 + Math.random() * 75_000
     let nextBubbleAt = worldClock.now() + 7 * 60_000 + Math.random() * 8 * 60_000
@@ -199,18 +201,26 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
       return bestX
     }
 
-    const spawnLotusCluster = (now: number, waterY: number) => {
+    // Lotuses live on the lake: a little cluster floating somewhere across it,
+    // smaller and higher the further out they are.
+    const spawnLotusCluster = (now: number) => {
+      if (lakeSignal.ice > 0.3) return
+      const lakeTop = lakeTopY(width, height)
+      const depth = worldBaseY(height) - lakeTop
+      if (depth < 12) return
       const count = testRef.current === 'lotus' ? 3 : 1 + (Math.random() < 0.36 ? 1 : 0) + (Math.random() < 0.08 ? 1 : 0)
       const center = width * (0.24 + Math.random() * 0.52)
-      const spacing = count === 1 ? 0 : count === 2 ? width * 0.12 : width * 0.145
+      const v = 0.35 + Math.random() * 0.45
+      const spacing = (count === 1 ? 0 : count === 2 ? width * 0.08 : width * 0.1) * (0.6 + v * 0.6)
       for (let i = 0; i < count; i++) {
-        const preferred = center + (i - (count - 1) / 2) * spacing + (Math.random() - 0.5) * width * 0.028
-        const x = findWaterX(waterY, preferred)
-        if (x < 0) continue
+        const near = Math.min(0.95, v + (Math.random() - 0.5) * 0.2)
+        const x = Math.max(width * 0.06, Math.min(width * 0.94, center + (i - (count - 1) / 2) * spacing + (Math.random() - 0.5) * width * 0.02))
         lotuses.push({
           id: lotusId++,
           x,
-          scale: (testRef.current === 'lotus' ? 1.04 : 0.98) + Math.random() * 0.3,
+          waterY: lakeTop + near * depth,
+          stemScale: 0.35,
+          scale: ((testRef.current === 'lotus' ? 1.04 : 0.98) + Math.random() * 0.3) * (0.5 + near * 0.55),
           hue: Math.floor(Math.random() * 12),
           state: 'shoot',
           stateStarted: now + i * (1_400 + Math.random() * 1_500),
@@ -350,6 +360,22 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
       }
     }
 
+    // A lotus on the lake, and its faint upside-down twin in the water.
+    const drawLakeLotus = (lotus: Lotus, now: number, flash: number) => {
+      const lineY = lotus.waterY ?? lakeTopY(width, height)
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(0, lineY + 0.5, width, height)
+      ctx.clip()
+      // Squashed and faint: water reflections are shorter and darker than the flower.
+      ctx.translate(0, lineY * 1.7 + 1)
+      ctx.scale(1, -0.7)
+      ctx.globalAlpha = 0.13 * (1 - lakeSignal.ice * 0.5)
+      drawLotus(ctx, lotus, lineY, now, flash)
+      ctx.restore()
+      drawLotus(ctx, lotus, lineY, now, flash)
+    }
+
     let lastFrame = worldClock.now()
     let nextFrameDue = lastFrame
     const draw = (now: number) => {
@@ -374,23 +400,21 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
       // A reset/fully drained world must not leave invisible animated actors
       // keeping this layer hot. The persistent water simulation owns whether
       // there is a surface for these events to exist on at all.
-      if (test === null && (!actualWater || currentScene === 'black')) {
-        lotuses.length = 0
-        bubbles.length = 0
-      }
+      if (test === null && (!actualWater || currentScene === 'black')) bubbles.length = 0
+      if (test === null && currentScene === 'black') lotuses.length = 0
 
-      if (actualWater && test === 'lotus' && now >= testCycleAt && lotuses.length === 0) {
-        spawnLotusCluster(now, waterY)
+      if (test === 'lotus' && now >= testCycleAt && lotuses.length === 0) {
+        spawnLotusCluster(now)
         testCycleAt = now + 55_000
       } else if (actualWater && test === 'bubbles' && now >= testCycleAt && bubbles.length === 0) {
         spawnBubbleBath(now, waterY)
         testCycleAt = now + 27_000
       }
 
-      if (actualWater && wetWeather && test === null) {
+      if (wetWeather && test === null) {
         const sustained = rainBeganAt > 0 && now - rainBeganAt >= 38_000
-        if (sustained && lotuses.length === 0 && now >= nextLotusAt) spawnLotusCluster(now, waterY)
-        if (now >= nextBubbleAt && bubbles.length === 0) spawnBubbleBath(now, waterY)
+        if (sustained && lotuses.length === 0 && now >= nextLotusAt && currentScene !== 'black') spawnLotusCluster(now)
+        if (actualWater && now >= nextBubbleAt && bubbles.length === 0) spawnBubbleBath(now, waterY)
       }
 
       updateLotuses(now, wetWeather)
@@ -407,22 +431,20 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
         // not: repeatedly clearing a multi-megapixel transparent canvas at 60Hz
         // was enough to overwhelm weaker overnight devices when Rain was already
         // animating underneath. Keep lotus cleanup local to the waterline band.
-        if (hasBubbles || previousHadBubbles || !Number.isFinite(waterY) || !Number.isFinite(previousWaterY)) {
+        if (hasBubbles || previousHadBubbles) {
           ctx.clearRect(0, 0, width, height)
         } else {
-          const top = Math.max(0, Math.min(waterY, previousWaterY) - 72)
-          const bottom = Math.min(height, Math.max(waterY, previousWaterY) + 28)
+          // Lotus-only frames: just the lake's band.
+          const top = Math.max(0, lakeTopY(width, height) - 80)
+          const bottom = Math.min(height, worldBaseY(height) + 40)
           ctx.clearRect(0, top, width, Math.max(1, bottom - top))
         }
       }
-      canvasCleared = !(actualWater && hasLife)
-      if (actualWater) {
-        const flash = clamp01(stormSignal.flash)
-        for (const lotus of lotuses) drawLotus(ctx, lotus, waterY, now, flash)
-        drawBubbles(now)
-      }
+      canvasCleared = !(hasLotuses || (actualWater && hasBubbles))
+      const flash = clamp01(stormSignal.flash)
+      for (const lotus of lotuses) drawLakeLotus(lotus, now, flash)
+      if (actualWater) drawBubbles(now)
       previousHadBubbles = hasBubbles
-      previousWaterY = waterY
 
       cancelSceneFrame(raf)
       worldClock.clearTimeout(idleTimer)

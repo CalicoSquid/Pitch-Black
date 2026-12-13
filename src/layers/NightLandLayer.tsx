@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../rendering/canvasBudget'
 import { drawDistantDepth, drawLandSilhouette, lakeTopY, fbm2D, seededFrac, clamp01, smoothStep } from '../world/distantLandscape'
-import { landLightAt } from '../world/landLight'
+import { lakeSignal, landLightAt } from '../world/landLight'
 import { pitchWorld, worldBaseY } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
 import { cabinLightsAt, drawCabinLights, drawShoreTrain, shoreLifeActive } from '../world/shoreLife'
@@ -364,6 +364,7 @@ export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = fal
       water.ice = clamp01(water.ice - heat * seconds / 60)
       water.chop += ((currentScene === 'rain' ? 1 : 0) - water.chop) * (1 - Math.exp(-dt / 3000))
       water.time += dt * (1 - water.ice * 0.92)
+      lakeSignal.ice = water.ice
 
       const size = `${width}x${height}`
       if (size !== drawnSize) {

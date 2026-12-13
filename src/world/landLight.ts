@@ -67,3 +67,9 @@ export function landLightAt(now: number): { level: number; kind: LandLightKind |
   }
   return { level, kind }
 }
+
+/** The lake's state, kept by the night-land layer for anything living on it. */
+export const lakeSignal = {
+  /** 0 open water, 1 frozen over. */
+  ice: 0,
+}

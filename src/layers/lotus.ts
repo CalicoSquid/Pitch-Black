@@ -11,6 +11,10 @@ export type Lotus = {
   openDuration: number
   closeDuration: number
   burnSeed: number
+  /** Where on the lake it floats: its own waterline (further away is higher and smaller). */
+  waterY?: number
+  /** Stem length relative to a puddle lotus (lake lotuses sit low, on their pads). */
+  stemScale?: number
 }
 
 const TAU = Math.PI * 2
@@ -121,7 +125,7 @@ export function drawLotus(
   if (visible <= 0) return
 
   const s = lotus.scale
-  const stemHeight = 12.4 * s
+  const stemHeight = 12.4 * s * (lotus.stemScale ?? 1)
   const bloomLift = 1.4 * s
   const budBaseY = waterY - stemHeight * stemT - bloomLift
   const flowerY = budBaseY - 0.5 * s
