@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
 import { linkWorldClock } from './support/link-world-clock.mjs'
+import { linkMeteorShowers } from './support/link-meteor-showers.mjs'
 
 // morningCard.ts imports worldPlan.ts: load both, pointing the import at the loaded copy.
 async function loadModule(path, replace = (text) => text) {
@@ -10,7 +11,7 @@ async function loadModule(path, replace = (text) => text) {
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true },
   })
-  return `data:text/javascript;base64,${Buffer.from(replace(outputText)).toString('base64')}`
+  return `data:text/javascript;base64,${Buffer.from(linkMeteorShowers(replace(outputText))).toString('base64')}`
 }
 const planUrl = await loadModule('../src/world/worldPlan.ts')
 const { createWorldPlan, isNotable } = await import(planUrl)
@@ -62,7 +63,7 @@ test('a long time away stays a few lines, very rare sightings always kept', () =
   const events = plan.eventsBetween(EPOCH, EPOCH + 3 * 24 * HOUR)
   const card = summarizeNight(events, new Set(), EPOCH, EPOCH + 3 * 24 * HOUR, time)
   assert.ok(card.keptGoing.length <= 5)
-  const kinds = new Set(events.filter(isNotable).map((e) => e.type === 'rare' ? e.rare : e.life.kind))
+  const kinds = new Set(events.filter((e) => isNotable(e) || e.type === 'meteor').map((e) => e.type === 'rare' ? e.rare : e.type === 'meteor' ? e.meteor.shower : e.life.kind))
   assert.equal(card.keptGoing.length + card.keptGoingMore, kinds.size)
   const veryRareKinds = [...kinds].filter((k) => k === 'aurora' || k === 'supernova' || k === 'owl-ufo')
   for (const kind of veryRareKinds) assert.ok(card.keptGoing.some((p) => p.kind === kind), `${kind} kept`)
@@ -95,4 +96,19 @@ test('the card reads as plain sentences for sharing', () => {
   })
   assert.equal(card.seen[1].event.id, 2, 'each phrase carries its event, for a replay')
   assert.deepEqual(cardSentences(summarizeNight([], new Set(), EPOCH, EPOCH + HOUR, time)), { seen: null, keptGoing: null, still: 'A still night. Nothing stirred.' })
+})
+
+test('a shower night names its meteors: "14 Geminids"', () => {
+  const peak = Date.UTC(2026, 11, 14, 2)
+  const plan = createWorldPlan({ seed: 5, epoch: peak - 2 * HOUR })
+  const events = plan.eventsBetween(peak - 2 * HOUR, peak + 4 * HOUR)
+  const meteors = events.filter((e) => e.type === 'meteor')
+  assert.ok(meteors.length > 50)
+  const played = new Set(meteors.slice(0, 14).map((e) => e.id))
+  const card = summarizeNight(events, played, peak - 2 * HOUR, peak + 4 * HOUR, time)
+  assert.ok(card.seen.some((p) => p.text === '14 Geminids'), JSON.stringify(card.seen.map((p) => p.text)))
+  assert.ok(card.keptGoing.some((p) => p.text === `${meteors.length - 14} Geminids`))
+
+  const one = summarizeNight(events, new Set([meteors[0].id]), peak - 2 * HOUR, peak + 4 * HOUR, time)
+  assert.ok(one.seen.some((p) => p.text === `a Geminid at ${time(meteors[0].at)}`))
 })

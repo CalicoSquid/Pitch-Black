@@ -410,6 +410,50 @@
   background: linear-gradient(90deg, transparent, rgba(217, 227, 234, .25));
 }
 
+/* A real shower's meteors: each its own brightness and tint; a few fireballs. */
+.alive-shower-meteor {
+  position: absolute;
+  left: var(--alive-star-x);
+  top: var(--alive-star-y);
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 50%;
+  background: rgba(var(--alive-meteor-rgb), .9);
+  box-shadow: 0 0 6px rgba(var(--alive-meteor-rgb), .3);
+  opacity: 0;
+  animation: alive-shower-cross var(--alive-event-duration) cubic-bezier(.3,.55,.55,1) forwards;
+}
+
+.alive-shower-meteor::after {
+  content: "";
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: var(--alive-meteor-tail);
+  height: 1px;
+  transform-origin: right center;
+  transform: rotate(var(--alive-tail-angle)) scaleX(var(--alive-star-dir));
+  background: linear-gradient(90deg, transparent, rgba(var(--alive-meteor-rgb), .3));
+}
+
+.alive-shower-meteor.is-fireball {
+  width: 3.5px;
+  height: 3.5px;
+  box-shadow: 0 0 12px 1px rgba(var(--alive-meteor-rgb), .45);
+}
+
+.alive-shower-meteor.is-fireball::after {
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(var(--alive-meteor-rgb), .45));
+}
+
+@keyframes alive-shower-cross {
+  0% { opacity: 0; transform: translate3d(0, 0, 0); }
+  10% { opacity: var(--alive-meteor-peak); }
+  70% { opacity: var(--alive-meteor-peak); }
+  100% { opacity: 0; transform: translate3d(var(--alive-star-dx), var(--alive-star-dy), 0); }
+}
+
 @keyframes alive-star-cross {
   0% { opacity: 0; transform: translate3d(0, 0, 0); }
   7% { opacity: .82; }
@@ -453,6 +497,10 @@
     animation: alive-reduced-star-pulse var(--alive-event-duration) ease-in-out forwards;
   }
   .alive-shooting-star::after { display: none; }
+  .alive-shower-meteor {
+    animation: alive-reduced-star-pulse var(--alive-event-duration) ease-in-out forwards;
+  }
+  .alive-shower-meteor::after { display: none; }
   .alive-distant-flash {
     display: block;
     animation: alive-reduced-flash var(--alive-event-duration) ease-in-out forwards;

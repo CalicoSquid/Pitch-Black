@@ -1,5 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
-import type { AliveSkyEvent } from './useAliveWorld'
+import type { AliveSkyEvent, ShowerMeteorOnScreen } from './useAliveWorld'
+import { SHOWER_BY_ID } from '../world/meteorShowers'
 import { surfaceYAt } from '../world/worldState'
 
 type AliveSkyEventsProps = {
@@ -221,6 +222,39 @@ export function AliveSkyEvents({ event }: AliveSkyEventsProps) {
           '--alive-tail-angle': `${tailAngle(event.travelX ?? 58, event.travelY ?? 46)}deg`,
         } as CSSProperties}
       />
+    </div>
+  )
+}
+/**
+ * A real shower's meteors (the Geminids...). Unlike the routine sky moments
+ * they can overlap: each one streams away from the shower's radiant and is
+ * gone in a second or two. Hidden below the land and water, like every meteor.
+ */
+export function ShowerMeteors({ meteors }: { meteors: ShowerMeteorOnScreen[] }) {
+  if (meteors.length === 0) return null
+  return (
+    <div className="alive-meteor-sky-clip" style={{ clipPath: liveSkyClipPath() }} aria-hidden="true">
+      {meteors.map((meteor) => {
+        const [r, g, b] = SHOWER_BY_ID[meteor.shower].tint
+        return (
+          <i
+            key={`${meteor.id}:${meteor.replay ?? 0}`}
+            className={meteor.fireball ? 'alive-shower-meteor is-fireball' : 'alive-shower-meteor'}
+            style={{
+              '--alive-star-x': `${meteor.startX}vw`,
+              '--alive-star-y': `${meteor.startY}vh`,
+              '--alive-star-dx': `${meteor.travelX}vw`,
+              '--alive-star-dy': `${meteor.travelY}vh`,
+              '--alive-event-duration': `${meteor.duration}ms`,
+              '--alive-star-dir': `${meteor.travelX < 0 ? -1 : 1}`,
+              '--alive-tail-angle': `${tailAngle(meteor.travelX, meteor.travelY)}deg`,
+              '--alive-meteor-peak': `${meteor.brightness}`,
+              '--alive-meteor-rgb': `${r}, ${g}, ${b}`,
+              '--alive-meteor-tail': `${Math.round(40 + Math.hypot(meteor.travelX, meteor.travelY) * 2.2)}px`,
+            } as CSSProperties}
+          />
+        )
+      })}
     </div>
   )
 }

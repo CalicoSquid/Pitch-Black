@@ -19,10 +19,14 @@ import {
   type AmbientLifeEvent,
   type AmbientLifeEventKind,
   type PlannedEvent,
+  type ShowerMeteor,
   type WeatherSegment,
 } from '../world/worldPlan'
 
 export type { AlivePhase, AliveSkyEvent, AmbientLifeEvent, AmbientLifeEventKind } from '../world/worldPlan'
+
+/** A shower meteor on screen. Several can be up at once. */
+export type ShowerMeteorOnScreen = ShowerMeteor & { id: number; replay?: number }
 
 // The Alive world is now a player: what happens, and when, comes from this
 // visitor's world plan (src/world/worldPlan.ts). This hook only shows it,
@@ -105,6 +109,7 @@ export function useAliveWorld({
   const [aliveLayers, setAliveLayers] = useState<LayerState>(EMPTY_ALIVE_LAYERS)
   const [rareEvents, setRareEvents] = useState<RareEventState[]>([])
   const [ambientLifeEvents, setAmbientLifeEvents] = useState<AmbientLifeEvent[]>([])
+  const [showerMeteors, setShowerMeteors] = useState<ShowerMeteorOnScreen[]>([])
 
   const aliveLayersRef = useRef<LayerState>(EMPTY_ALIVE_LAYERS)
   const rareEventsRef = useRef<RareEventState[]>([])
@@ -164,6 +169,7 @@ export function useAliveWorld({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRareEvents([])
     setAmbientLifeEvents([])
+    setShowerMeteors([])
     setSkyEvent(null)
     setMoonHalo(false)
     setFireflyMultiplier(1)
@@ -204,6 +210,7 @@ export function useAliveWorld({
       setSkyEvent(null)
       setRareEvents([])
       setAmbientLifeEvents([])
+      setShowerMeteors([])
       return
     }
 
@@ -212,6 +219,14 @@ export function useAliveWorld({
     let microEndTimer = 0
     let ambientExitTimer = 0
     let disposed = false
+    const meteorTimers = new Set<number>()
+    const meteorTimeout = (callback: () => void, delay: number) => {
+      const timer = worldClock.setTimeout(() => {
+        meteorTimers.delete(timer)
+        callback()
+      }, delay)
+      meteorTimers.add(timer)
+    }
     let shownWeather = ''
     let cursor = worldClock.wallNow()
     const presented = new Set<number>()
@@ -289,6 +304,17 @@ export function useAliveWorld({
       return true
     }
 
+    // Shower meteors don't take turns: they come when they come, over whatever
+    // else is in the sky, and each tidies itself away when it's done.
+    const emitShowerMeteor = (meteor: ShowerMeteorOnScreen, lasts: number) => {
+      if (!eventsEnabledRef.current) return false
+      setShowerMeteors((current) => [...current.filter((shown) => shown.id !== meteor.id), meteor])
+      meteorTimeout(() => {
+        setShowerMeteors((current) => current.filter((shown) => shown !== meteor))
+      }, lasts + 400)
+      return true
+    }
+
     const applyWeather = (segment: WeatherSegment) => {
       phaseRef.current = segment.phase
       setPhase(segment.phase)
@@ -327,6 +353,14 @@ export function useAliveWorld({
       }
 
       if (now - event.at > LATE_TOLERANCE) return
+
+      if (event.type === 'meteor') {
+        // Cloud you picked hides them; a hero sighting has the sky to itself.
+        if (!skyFitsPhase('shooting-star', shownPhase)) return
+        if (rareEventsRef.current.some((shown) => isHeroKind(shown.kind))) return
+        if (emitShowerMeteor({ ...event.meteor, id: event.id }, event.meteor.duration)) recordSighting(event.id, event.at)
+        return
+      }
 
       if (event.type === 'rare') {
         if (!rareFitsPhase(event.rare, shownPhase)) return
@@ -432,6 +466,16 @@ export function useAliveWorld({
         plannedEnd.set(event.id, now + (life.duration ?? 0))
         return true
       }
+      if (event.type === 'meteor') {
+        // One meteor is gone in a blink: replay it with the few that followed it.
+        const following = plan.eventsBetween(event.at, event.at + 4 * 60_000).filter((next) => next.type === 'meteor').slice(0, 5)
+        for (const next of following) {
+          if (next.type !== 'meteor') continue
+          const delay = next.at - event.at
+          meteorTimeout(() => emitShowerMeteor({ ...next.meteor, id: next.id, replay: replays }, next.meteor.duration), Math.min(delay, 2_500 * following.indexOf(next)))
+        }
+        return true
+      }
       return false
     }
 
@@ -454,6 +498,7 @@ export function useAliveWorld({
       worldClock.clearTimeout(tickTimer)
       worldClock.clearTimeout(microEndTimer)
       worldClock.clearTimeout(ambientExitTimer)
+      for (const timer of meteorTimers) worldClock.clearTimeout(timer)
       window.removeEventListener('pageshow', syncAfterVisibilityChange)
       document.removeEventListener('visibilitychange', syncAfterVisibilityChange)
       aliveLayersRef.current = EMPTY_ALIVE_LAYERS
@@ -466,6 +511,7 @@ export function useAliveWorld({
       setSkyEvent(null)
       setRareEvents([])
       setAmbientLifeEvents([])
+      setShowerMeteors([])
     }
   }, [enabled, setScene])
 
@@ -486,5 +532,6 @@ export function useAliveWorld({
     completeRareEvent,
     ambientLifeEvents,
     completeAmbientLifeEvent,
+    showerMeteors,
   }
 }

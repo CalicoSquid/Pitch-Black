@@ -25,6 +25,7 @@
 // later never moves when the train comes.
 
 import type { RareEventKind } from '../layers/RareEventLayers'
+import { radiantAt, SHOWER_BY_ID, showerAt, type ShowerId } from './meteorShowers'
 
 export type AlivePhase = 'calm' | 'rain-front' | 'rain' | 'storm' | 'clearing' | 'cold-front' | 'snow'
 export type Tide = 'lively' | 'weather' | 'deep' | 'still'
@@ -60,6 +61,19 @@ export type AliveSkyEvent = {
   count?: number
 }
 
+/** One meteor of a real shower (the Geminids...). Screen percent, like the sky events. */
+export type ShowerMeteor = {
+  shower: ShowerId
+  startX: number
+  startY: number
+  travelX: number
+  travelY: number
+  duration: number
+  /** 0-1: most are faint, a few bright. */
+  brightness: number
+  fireball: boolean
+}
+
 export type WorldSeed = { seed: number; epoch: number }
 
 export type TideSegment = { cycle: number; tide: Tide; startsAt: number; endsAt: number }
@@ -81,6 +95,7 @@ export type PlannedEvent =
   | Timed & { type: 'fireflies'; multiplier: number }
   | Timed & { type: 'rare'; rare: RareEventKind }
   | Timed & { type: 'life'; life: Omit<AmbientLifeEvent, 'id'> }
+  | Timed & { type: 'meteor'; meteor: ShowerMeteor }
 
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
@@ -109,6 +124,8 @@ export function isHeroKind(kind: RareEventKind) {
 export function isNotable(event: PlannedEvent) {
   if (event.type === 'rare') return event.rare !== 'ground-fog'
   if (event.type === 'life') return event.life.kind !== 'airplane'
+  // A real shower's meteors make the card ("14 Geminids") but aren't counted
+  // among a night's few notable moments: there are dozens of them.
   return false
 }
 
@@ -161,6 +178,7 @@ const Stream = {
   Micro: 7,
   PhaseVeil: 8,
   Opening: 9,
+  Shower: 10,
 } as const
 type Stream = typeof Stream[keyof typeof Stream]
 
@@ -472,6 +490,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     }
     cycles.length = 0
     microCache.clear()
+    meteorCache.clear()
     lastWeatherPhase = index === 0 ? null : 'calm'
     addCycle(index, startsAt)
   }
@@ -576,6 +595,69 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     return events
   }
 
+  // --- Real meteor showers ---------------------------------------------------
+  // On the nights of a real shower, its meteors arrive at random (the gaps of
+  // a Poisson process), as often as the date says, all streaming away from the
+  // radiant. Behind cloud they're simply not there. Their own stream, so a
+  // shower night moves nothing else in the world.
+
+  const meteorCache = new Map<number, PlannedEvent[]>()
+
+  function meteorsFor(cycle: Cycle): PlannedEvent[] {
+    const cached = meteorCache.get(cycle.index)
+    if (cached) return cached
+    const events: PlannedEvent[] = []
+    meteorCache.set(cycle.index, events)
+    if (!showerAt(cycle.startsAt) && !showerAt(cycle.endsAt)) return events
+    const rng = rngFor(seed, Stream.Shower, cycle.index)
+    const busy = (t: number) => cycle.events.some((e) => e.type === 'rare' && isHeroKind(e.rare) && e.at - 5 * SECOND <= t && t < e.endsAt)
+    let at = cycle.startsAt
+    let slot = 0
+    while (slot < 1000) {
+      const now = showerAt(at)
+      if (!now) {
+        at += 10 * MINUTE
+        if (at >= cycle.endsAt) break
+        continue
+      }
+      at += -Math.log(1 - rng.next()) / (now.perHour / HOUR)
+      if (at >= cycle.endsAt) break
+      const meteor = makeMeteor(now.shower.id, at, rng)
+      const phase = (cycle.weather.find((w) => at < w.endsAt) ?? cycle.weather[cycle.weather.length - 1]).phase
+      if (!meteor || !skyFitsPhase('shooting-star', phase) || busy(at)) continue
+      events.push({ id: eventId(Stream.Shower, cycle.index, slot), type: 'meteor', meteor, at, endsAt: at + meteor.duration })
+      slot += 1
+    }
+    return events
+  }
+
+  function makeMeteor(id: ShowerId, at: number, rng: Rng): ShowerMeteor | null {
+    const shower = SHOWER_BY_ID[id]
+    const radiant = radiantAt(shower, at)
+    const fireball = rng.chance(shower.fireball)
+    // Draw directions until one starts in open sky (some radiants sit high).
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const angle = rng.next() * Math.PI * 2
+      const distance = rng.between(8, 46)
+      const startX = radiant.x + Math.cos(angle) * distance
+      const startY = radiant.y + Math.sin(angle) * distance * 0.8
+      if (startX < 3 || startX > 97 || startY < 3 || startY > 52) continue
+      // Near the radiant they come almost head-on: short. Further out, long.
+      const length = (8 + distance * 0.5 + rng.next() * 18) * (fireball ? 1.6 : 1)
+      return {
+        shower: id,
+        startX,
+        startY,
+        travelX: Math.cos(angle) * length,
+        travelY: Math.sin(angle) * length * 0.8,
+        duration: ((500 + length * 28) / shower.speed) * (fireball ? 1.3 : 1),
+        brightness: fireball ? 1 : 0.32 + 0.6 * rng.next() ** 2.5,
+        fireball,
+      }
+    }
+    return null
+  }
+
   // --- Forgetting the distant past ------------------------------------------
 
   let furthest = epoch
@@ -586,7 +668,10 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     let drop = 0
     while (drop < cycles.length - 1 && cycles[drop].endsAt < keepAfter) drop += 1
     if (drop > 64) {
-      for (const cycle of cycles.slice(0, drop)) microCache.delete(cycle.index)
+      for (const cycle of cycles.slice(0, drop)) {
+        microCache.delete(cycle.index)
+        meteorCache.delete(cycle.index)
+      }
       cycles.splice(0, drop)
     }
   }
@@ -605,6 +690,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
       if (cycle.startsAt >= to) break
       for (const event of cycle.events) if (event.at >= start && event.at < to) found.push(event)
       for (const event of microFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
+      for (const event of meteorsFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
     }
     forget(to)
     return found.sort((a, b) => a.at - b.at || a.id - b.id)

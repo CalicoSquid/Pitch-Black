@@ -147,9 +147,14 @@ export type WorldClock = ReturnType<typeof createWorldClock>
 function clockFromLocation(): WorldClock {
   if (typeof window === 'undefined') return createWorldClock({ mode: 'real' })
   const params = new URLSearchParams(window.location?.search ?? '')
-  if (params.get('time') !== 'manual') return createWorldClock({ mode: 'real' })
   const start = params.get('timeStart')
   const parsed = start ? Date.parse(start) : Number.NaN
+  if (params.get('time') !== 'manual') {
+    // ?timeStart alone previews another date in real time (a shower's peak night).
+    if (!Number.isFinite(parsed)) return createWorldClock({ mode: 'real' })
+    const offset = parsed - Date.now()
+    return createWorldClock({ mode: 'real', realWallNow: () => Date.now() + offset })
+  }
   const clock = createWorldClock({ mode: 'manual', wallStart: Number.isFinite(parsed) ? parsed : undefined })
   // The recorder (and browser tests) drive time from outside the page.
   ;(window as Window & { __tqwClock?: WorldClock }).__tqwClock = clock

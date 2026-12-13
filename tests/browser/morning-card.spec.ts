@@ -1,7 +1,8 @@
 import { expect, test, type Page } from 'playwright/test'
 import { createWorldPlan, isNotable } from '../../src/world/worldPlan'
 
-const T0 = '2026-12-13T22:00:00.000Z'
+// An ordinary night: no meteor shower (those have their own tests).
+const T0 = '2026-11-13T22:00:00.000Z'
 const EPOCH = Date.parse(T0)
 const HOUR = 60 * 60_000
 const SEED = 412

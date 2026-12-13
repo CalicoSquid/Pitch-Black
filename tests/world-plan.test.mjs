@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
+import { linkMeteorShowers } from './support/link-meteor-showers.mjs'
 
 async function loadWorldPlan() {
   const source = await readFile(new URL('../src/world/worldPlan.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, verbatimModuleSyntax: true },
   })
-  return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}#world-plan`)
+  return import(`data:text/javascript;base64,${Buffer.from(linkMeteorShowers(outputText)).toString('base64')}#world-plan`)
 }
 
 const { createWorldPlan, rareFitsPhase, lifeFitsPhase, skyFitsPhase, isHeroKind, isNotable, isVeryRare } = await loadWorldPlan()

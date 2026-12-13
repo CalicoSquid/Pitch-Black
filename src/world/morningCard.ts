@@ -6,9 +6,10 @@
 // hidden, Pure Black) goes in a softer second line: your world kept going.
 
 import type { RareEventKind } from '../layers/RareEventLayers'
+import { SHOWERS, type ShowerId } from './meteorShowers'
 import { isVeryRare, type AmbientLifeEventKind, type PlannedEvent } from './worldPlan'
 
-export type CardKind = Exclude<RareEventKind, 'ground-fog'> | Exclude<AmbientLifeEventKind, 'airplane'>
+export type CardKind = Exclude<RareEventKind, 'ground-fog'> | Exclude<AmbientLifeEventKind, 'airplane'> | ShowerId
 
 export type CardPhrase = {
   kind: CardKind
@@ -41,6 +42,8 @@ const NAMES: Record<CardKind, { one: string; many: string }> = {
   'impossible-star': { one: 'the impossible star', many: 'impossible stars' },
   train: { one: 'the night train', many: 'night trains' },
   lantern: { one: 'someone passing with a lantern', many: 'lanterns passing' },
+  // "14 Geminids", "a Geminid at 2:14am"
+  ...Object.fromEntries(SHOWERS.map((shower) => [shower.id, { one: shower.one, many: shower.many }])) as Record<ShowerId, { one: string; many: string }>,
 }
 
 const MAX_PHRASES = 5
@@ -48,6 +51,7 @@ const MAX_PHRASES = 5
 export function cardKind(event: PlannedEvent): CardKind | null {
   if (event.type === 'rare') return event.rare === 'ground-fog' ? null : event.rare
   if (event.type === 'life') return event.life.kind === 'airplane' ? null : event.life.kind
+  if (event.type === 'meteor') return event.meteor.shower
   return null
 }
 

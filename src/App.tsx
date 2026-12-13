@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Circle, Moon, Snowflake, CloudRain, CloudLightning, Flame, Sparkles, Volume2, VolumeX, Orbit } from 'lucide-react'
 import './App.css'
-import { AliveSkyEvents } from './alive/AliveSkyEvents'
+import { AliveSkyEvents, ShowerMeteors } from './alive/AliveSkyEvents'
 import { AliveNightSky } from './alive/AliveNightSky'
 import { AliveAmbience } from './alive/AliveAmbience'
 import { AmbientLifeLayer } from './alive/AmbientLifeLayer'
@@ -263,6 +263,7 @@ function App() {
     rareEvents: aliveRareEvents,
     completeRareEvent: completeAliveRareEvent,
     ambientLifeEvents,
+    showerMeteors,
     completeAmbientLifeEvent,
     replay: replayWorldEvent,
   } = useAliveWorld({
@@ -1045,6 +1046,7 @@ function App() {
           abundance={worldEventsActive && eventFireflies ? fireflyMultiplier : 1}
         />
         <AliveSkyEvents event={testMeteorEvent ?? testMoonVeilEvent ?? (worldEventsActive ? skyEvent : null)} />
+        <ShowerMeteors meteors={worldEventsActive ? showerMeteors : []} />
         <StormLayer
           active={displayLayers.storm}
           scene={displayScene}
