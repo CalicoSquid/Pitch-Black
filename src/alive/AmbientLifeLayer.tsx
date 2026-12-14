@@ -11,7 +11,7 @@ import {
   publishAmbientLantern,
   publishAmbientTrain,
 } from '../world/ambientLifeSignal'
-import { lightningIgnitionSignal } from '../world/lightningSignal'
+import { lightningGroundStrikeSignal, lightningIgnitionSignal } from '../world/lightningSignal'
 import { pitchWorld, worldIndexAt } from '../world/worldState'
 import type { AlivePhase, AmbientLifeEvent, AmbientLifeEventKind } from './useAliveWorld'
 import { realClock, worldClock } from '../world/worldClock'
@@ -242,7 +242,17 @@ function Lantern({
     let lastRenderDirection = direction
     let seenOwlHootVersion = ambientInteractionSignal.owlHootVersion
     let seenIgnitionVersion = lightningIgnitionSignal.version
-    let reaction: 'none' | 'panic' | 'fire-looking' | 'fire-turning' | 'fire-running' | 'fire-trapped' | 'train-watching' = 'none'
+    let seenStrikeVersion = lightningGroundStrikeSignal.version
+    let reaction: 'none' | 'panic' | 'fire-looking' | 'fire-turning' | 'fire-running' | 'fire-trapped' | 'train-watching' | 'crouching' = 'none'
+    // A near strike: duck, hold, straighten up, then walk on faster for a while.
+    let crouchHoldMs = 0
+    // The strike frame itself can be slow (flash, fire, save), so the crouch's
+    // clock starts on the next frame drawn; otherwise the duck is never seen.
+    let crouchClockStarted = false
+    let crouchSwingSign = 1
+    let hurryStartedAt = 0
+    let hurryUntil = 0
+    let lastBlockTime = 0
     // Trains already watched (or let go by unwatched).
     let seenTrainId = -1
     // ?test=lantern&reaction=train always stops to watch, so it can be checked.
@@ -447,13 +457,41 @@ function Lantern({
         if ((reaction === 'none' || reaction === 'train-watching') && owlVersion !== seenOwlHootVersion) startOwlPanic(time)
         seenOwlHootVersion = owlVersion
 
+        // Lightning hitting the ground nearby: duck first, think about fire later.
+        const strikeVersion = lightningGroundStrikeSignal.version
+        if (strikeVersion !== seenStrikeVersion) {
+          seenStrikeVersion = strikeVersion
+          const gap = Math.abs(lightningGroundStrikeSignal.x - lastX)
+          if (gap < width * 0.4 && progress > 0.04 && (reaction === 'none' || reaction === 'train-watching')) {
+            endTrainWatch(time)
+            const closeness = 1 - gap / (width * 0.4)
+            reactionStartedAt = time
+            reactionStartX = lastX
+            reactionStartStepIndex = lastStepIndex
+            crouchHoldMs = 650 + closeness * 900 + lightningGroundStrikeSignal.strength * 300
+            // The lamp swings away from the strike.
+            crouchSwingSign = lightningGroundStrikeSignal.x < lastX ? 1 : -1
+            crouchClockStarted = false
+            reaction = 'crouching'
+          }
+        }
+
+        // Walking on faster after a scare: the crossing clock runs ahead, easing
+        // back to the normal pace over the last few seconds.
+        if (reaction === 'none' && time < hurryUntil && lastBlockTime > 0) {
+          const left = hurryUntil - time
+          const ease = smoothStep(Math.min(1, left / 3_500)) * smoothStep(Math.min(1, (time - hurryStartedAt) / 600))
+          startedAt -= Math.min(100, time - lastBlockTime) * 0.6 * ease
+        }
+        lastBlockTime = time
+
         const ignitionVersion = lightningIgnitionSignal.version
         if (ignitionVersion !== seenIgnitionVersion) {
           seenIgnitionVersion = ignitionVersion
           if (reaction !== 'panic') pendingFireX = lightningIgnitionSignal.x
         }
         // Only react once properly in view, so nobody turns back unseen at the edge.
-        if (pendingFireX !== null && progress > 0.06 && reaction !== 'panic' && reaction !== 'fire-looking') {
+        if (pendingFireX !== null && progress > 0.06 && reaction !== 'panic' && reaction !== 'fire-looking' && reaction !== 'crouching') {
           const fireX = pendingFireX
           pendingFireX = null
           endTrainWatch(time)
@@ -500,8 +538,10 @@ function Lantern({
         let stepPhase = natural.stepPhase
         let stepIndex = natural.stepIndex
         let walking = natural.walking
-        let reactionLabel: 'none' | 'panic' | 'turning' | 'returning' | 'looking' = 'none'
+        let reactionLabel: 'none' | 'panic' | 'turning' | 'returning' | 'looking' | 'crouching' = 'none'
         let reactionFade = 1
+        let crouch = 0
+        let lampSwing = 0
 
         if (reaction === 'panic') {
           // Owl behavior is deliberately untouched: this is the accepted comedy beat.
@@ -558,6 +598,30 @@ function Lantern({
               startedAt += elapsed
               reaction = 'none'
             }
+          }
+        } else if (reaction === 'crouching') {
+          if (!crouchClockStarted && time > reactionStartedAt) {
+            crouchClockStarted = true
+            reactionStartedAt = time
+          }
+          const elapsed = time - reactionStartedAt
+          const dropMs = 170
+          const riseMs = 520
+          reactionLabel = 'crouching'
+          x = reactionStartX
+          walking = false
+          stepPhase = 0.5
+          stepIndex = reactionStartStepIndex
+          crouch = elapsed < dropMs
+            ? smoothStep(elapsed / dropMs)
+            : 1 - smoothStep((elapsed - dropMs - crouchHoldMs) / riseMs)
+          // A pendulum: the lamp jolts on the duck and swings itself still.
+          lampSwing = crouchSwingSign * Math.sin(elapsed * 0.0082) * 2.6 * Math.exp(-elapsed / 900)
+          if (elapsed >= dropMs + crouchHoldMs + riseMs) {
+            startedAt += elapsed
+            reaction = 'none'
+            hurryStartedAt = time
+            hurryUntil = time + 9_000
           }
         } else if (reaction === 'train-watching') {
           const elapsed = time - reactionStartedAt
@@ -660,6 +724,8 @@ function Lantern({
           stepIndex,
           walking,
           reactionLabel,
+          crouch,
+          lampSwing,
         )
       }
 

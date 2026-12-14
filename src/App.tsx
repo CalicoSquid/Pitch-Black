@@ -106,7 +106,7 @@ function readLanternTestOptions() {
   const reaction = params.get('reaction')
   const weather = params.get('weather')
   return {
-    reaction: reaction === 'owl' || reaction === 'lightning' || reaction === 'train' ? reaction : null,
+    reaction: reaction === 'owl' || reaction === 'lightning' || reaction === 'train' || reaction === 'strike' ? reaction : null,
     weather: weather === 'rain' || weather === 'snow' || weather === 'ember' ? weather : null,
   } as const
 }
@@ -880,7 +880,7 @@ function App() {
     : testMode === 'moon-veil' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons'
       ? { moon: true, storm: false, fireflies: false }
     : testMode === 'train' || testMode === 'lantern'
-      ? { moon: true, storm: testMode === 'lantern' && lanternTest.reaction === 'lightning', fireflies: false }
+      ? { moon: true, storm: testMode === 'lantern' && (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike'), fireflies: false }
     : testMode === 'lotus'
       ? { moon: true, storm: true, fireflies: false }
     : testMode === 'bubbles'
@@ -895,7 +895,7 @@ function App() {
     : testMode === 'snow-fade'
       ? (testSnowActive ? 'snow' : 'calm')
       : testMode === 'lantern'
-        ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' ? 'rain' : 'calm'))
+        ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike' ? 'rain' : 'calm'))
         : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons'
           ? 'calm'
           : scene
@@ -1040,7 +1040,7 @@ function App() {
             key={`test-lantern-${testLanternEvent.id}`}
             event={testLanternEvent}
             soundOn={soundOn}
-            phase={lanternTest.weather === 'snow' ? 'snow' : lanternTest.reaction === 'lightning' || lanternTest.weather === 'rain' ? 'rain' : 'calm'}
+            phase={lanternTest.weather === 'snow' ? 'snow' : lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike' || lanternTest.weather === 'rain' ? 'rain' : 'calm'}
           />
         )}
         <div className={`world-weather-layer ${displayScene === 'black' ? 'world-hidden' : ''}`}>
@@ -1094,8 +1094,8 @@ function App() {
           active={displayLayers.storm}
           scene={displayScene}
           soundOn={soundOn}
-          groundStrikeChance={testMode === 'lantern' && lanternTest.reaction === 'lightning' ? 0 : aliveRuntimeOn ? 0.14 : 0.42}
-          forceFirstGroundStrikeAfterMs={testMode === 'lantern' && lanternTest.reaction === 'lightning' ? 22_000 : undefined}
+          groundStrikeChance={testMode === 'lantern' && (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike') ? 0 : aliveRuntimeOn ? 0.14 : 0.42}
+          forceFirstGroundStrikeAfterMs={testMode === 'lantern' && lanternTest.reaction === 'strike' ? 40_000 : testMode === 'lantern' && lanternTest.reaction === 'lightning' ? 22_000 : undefined}
           depthRevealEventId={worldEventsActive && skyEvent?.kind === 'depth-flash' ? skyEvent.id : 0}
         />
         <AliveAmbience

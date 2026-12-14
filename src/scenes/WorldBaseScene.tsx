@@ -48,8 +48,10 @@ function drawAmbientLantern(
   const bobAmount = (0.72 + seeded(stepSeed + 9.6) * 0.50) * reactionEnergy
   const bodySway = alternatingFoot * transfer * swayAmount
   const handSwing = alternatingFoot * Math.sin(gaitPhase * Math.PI + 0.16 + phaseSkew) * swingAmount
-  const handHeight = (15.6 + seeded(seed + 1.3) * 2.8) * scale
-  const lanternOffsetX = direction * (4.4 + seeded(seed + 4.4) * 1.5 + (signal.reaction === 'looking' ? 2.6 : 0)) + handSwing * 1.72 * scale
+  // Ducking under a near strike: the whole carrier drops, so the lamp sinks
+  // and the dark bite out of its aura gets shorter.
+  const handHeight = (15.6 + seeded(seed + 1.3) * 2.8) * scale * (1 - 0.36 * signal.crouch)
+  const lanternOffsetX = direction * (4.4 + seeded(seed + 4.4) * 1.5 + (signal.reaction === 'looking' ? 2.6 : 0)) + handSwing * 1.72 * scale + signal.lampSwing * scale
   const startleJolt = signal.reaction === 'panic' && !signal.walking ? -1.9 * scale : 0
   const lanternBob = signal.walking
     ? (-transfer * 1.28 * bobAmount + plant * 0.18) * scale

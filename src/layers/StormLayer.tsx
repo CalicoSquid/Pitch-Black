@@ -7,6 +7,7 @@ import { setContinuousAudioTarget, getPitchAudio, getPitchAudioOutput, getPitchA
 import { usePitchAudioReadyNonce } from '../audio/usePitchAudioReadyNonce'
 import { lightTheLand } from '../world/landLight'
 import { wakeCabinForThunder } from '../world/shoreLife'
+import { ambientLanternSignal } from '../world/ambientLifeSignal'
 import { publishLightningFlash, publishLightningGroundStrike, publishLightningIgnition } from '../world/lightningSignal'
 import {
   ensureWorld,
@@ -380,6 +381,8 @@ export function StormLayer({
     const thunderTest = import.meta.env.DEV
       ? new URLSearchParams(window.location.search).get('thunder')
       : null
+    const strikeParams = new URLSearchParams(window.location.search)
+    const strikeNearWalkerTest = strikeParams.get('test') === 'lantern' && strikeParams.get('reaction') === 'strike'
     let raf = 0
     let idleTimer = 0
     let last = worldClock.now()
@@ -607,12 +610,16 @@ export function StormLayer({
     }
 
     const strike = (time: number) => {
-      const targetX = width * (0.14 + Math.random() * 0.72)
+      let targetX = width * (0.14 + Math.random() * 0.72)
       const forcedDelay = forceFirstGroundStrikeAfterMsRef.current
       const forceGroundNow = !forcedGroundStrikeDone
         && typeof forcedDelay === 'number'
         && forcedDelay >= 0
         && time - activationTime >= forcedDelay
+      // ?test=lantern&reaction=strike: the forced strike lands just ahead of the walker.
+      if (forceGroundNow && strikeNearWalkerTest && ambientLanternSignal.active) {
+        targetX = Math.max(width * 0.04, Math.min(width * 0.96, ambientLanternSignal.x + ambientLanternSignal.direction * width * 0.1))
+      }
       const suppressNaturalGroundBeforeForced = typeof forcedDelay === 'number' && forcedDelay >= 0 && !forcedGroundStrikeDone
       const grounded = thunderTest === 'close'
         ? true

@@ -53,7 +53,11 @@ export const ambientLanternSignal = {
   stepPhase: 0,
   stepIndex: 0,
   walking: true,
-  reaction: 'none' as 'none' | 'panic' | 'turning' | 'returning' | 'looking',
+  reaction: 'none' as 'none' | 'panic' | 'turning' | 'returning' | 'looking' | 'crouching',
+  /** 0 standing, 1 fully ducked (a near lightning strike). */
+  crouch: 0,
+  /** Sideways pendulum swing of the lamp, in unscaled px. */
+  lampSwing: 0,
 }
 
 export const ambientInteractionSignal = {
@@ -74,7 +78,9 @@ export function publishAmbientLantern(
   stepPhase: number,
   stepIndex: number,
   walking: boolean,
-  reaction: 'none' | 'panic' | 'turning' | 'returning' | 'looking' = 'none',
+  reaction: 'none' | 'panic' | 'turning' | 'returning' | 'looking' | 'crouching' = 'none',
+  crouch = 0,
+  lampSwing = 0,
 ) {
   ambientLanternSignal.active = alpha > 0.001
   ambientLanternSignal.id = id
@@ -87,10 +93,14 @@ export function publishAmbientLantern(
   ambientLanternSignal.stepIndex = Math.max(0, Math.floor(stepIndex))
   ambientLanternSignal.walking = walking
   ambientLanternSignal.reaction = reaction
+  ambientLanternSignal.crouch = Math.max(0, Math.min(1, crouch))
+  ambientLanternSignal.lampSwing = lampSwing
 }
 
 export function clearAmbientLantern() {
   ambientLanternSignal.active = false
   ambientLanternSignal.alpha = 0
   ambientLanternSignal.reaction = 'none'
+  ambientLanternSignal.crouch = 0
+  ambientLanternSignal.lampSwing = 0
 }
