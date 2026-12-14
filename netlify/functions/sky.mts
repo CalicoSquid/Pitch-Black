@@ -69,6 +69,9 @@ export default async (request: Request) => {
 
   await Promise.all(stale.slice(0, 40).map((key) => store.delete(key)))
 
+  // Visitor numbers for the Netlify function log: a count, nothing more.
+  console.log(`sky: ${others.size + 1} here now${released ? ', a lantern went up' : ''}`)
+
   return reply({ others: others.size, releases, released, now })
 }
 
