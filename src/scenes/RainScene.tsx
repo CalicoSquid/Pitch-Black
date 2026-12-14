@@ -530,6 +530,11 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
 
     let lastTime = worldClock.now()
     let simTime = worldClock.now()
+    // Rain that is already falling when the page opens (it switches on within
+    // the first moments) has no entrance: it is simply raining. Otherwise each
+    // load, and each slice of a long recording, opened on rain swelling in.
+    const openedAt = worldClock.now()
+    const JOINED_MS = 5_000
     let weatherMix = activeRef.current ? 1 : 0
     let wasActive = activeRef.current
     let aliveRiseTau = 8_000
@@ -548,7 +553,11 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
       simTime += dt * speedNow
 
       const nowActive = activeRef.current
-      if (nowActive && !wasActive && aliveRef.current) {
+      if (nowActive && !wasActive && aliveRef.current && time - openedAt < JOINED_MS) {
+        aliveArrival = 'sudden'
+        weatherMix = 1
+        audioWeatherMix = 1
+      } else if (nowActive && !wasActive && aliveRef.current) {
         // Rain gets two believable entrances in Alive: a front can build in, or
         // a downpour can simply arrive. Both always leave with a long soft taper.
         aliveArrival = Math.random() < 0.42 ? 'sudden' : 'gradual'
