@@ -32,3 +32,6 @@ playwright-report/
 
 # Recorded nights (scripts/record.mjs)
 /renders/
+
+# Local Netlify folder
+.netlify

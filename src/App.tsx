@@ -1,4 +1,7 @@
 import { shoreTest } from './world/shoreLife'
+import { canSendLantern, sendLantern, sendUpBalloon, useSharedSky } from './world/sharedSky'
+import { isVisitorsOwnWorld } from './world/worldSeed'
+import { FireBalloonLayer } from './layers/FireBalloonLayer'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Circle, Moon, Snowflake, CloudRain, CloudLightning, Flame, Sparkles, Volume2, VolumeX, Orbit } from 'lucide-react'
 import './App.css'
@@ -63,7 +66,7 @@ function isOwlEvent(kind: string) {
   return kind === 'owl' || kind === 'owl-army' || kind === 'owl-ufo'
 }
 
-type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin'
+type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons'
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
@@ -94,7 +97,7 @@ function isUntouchedOldOpening(saved: Partial<PitchPreferences>) {
 function readVisualTestMode(): VisualTestMode | null {
   if (typeof window === 'undefined') return null
   const test = new URLSearchParams(window.location.search).get('test')
-  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' ? test : null
+  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' ? test : null
 }
 
 function readLanternTestOptions() {
@@ -218,6 +221,16 @@ function App() {
   const testMode = readVisualTestMode()
   const lanternTest = testMode === 'lantern' ? readLanternTestOptions() : { reaction: null, weather: null }
   useEffect(() => { shoreTest.eyes = testMode === 'train' }, [testMode])
+  // The shared sky: real people only, so no test, recording or borrowed night joins it.
+  const sharedSkyOn = testMode === null && !recording && isVisitorsOwnWorld()
+  useSharedSky(sharedSkyOn)
+  const [lanternSentAt, setLanternSentAt] = useState<number | null>(null)
+  useEffect(() => {
+    if (testMode !== 'balloons') return
+    // A stand-in sky for checking the look: four others, and one of your own.
+    for (let i = 0; i < 4; i++) sendUpBalloon('far', 'here', i * 2_500)
+    sendUpBalloon('near', 'sent', 1_500)
+  }, [testMode])
   const [entryMode] = useState(() => typeof window === 'undefined' ? null : readEntryMode(window.location.search))
   const [initialPreferences] = useState(loadPreferences)
   const [entryPreferences] = useState(() => applyEntryMode(initialPreferences, entryMode))
@@ -864,7 +877,7 @@ function App() {
     ? { moon: true, storm: false, fireflies: false }
     : testMode === 'storm'
       ? { moon: true, storm: true, fireflies: false }
-    : testMode === 'moon-veil' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin'
+    : testMode === 'moon-veil' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons'
       ? { moon: true, storm: false, fireflies: false }
     : testMode === 'train' || testMode === 'lantern'
       ? { moon: true, storm: testMode === 'lantern' && lanternTest.reaction === 'lightning', fireflies: false }
@@ -883,7 +896,7 @@ function App() {
       ? (testSnowActive ? 'snow' : 'calm')
       : testMode === 'lantern'
         ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' ? 'rain' : 'calm'))
-        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin'
+        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons'
           ? 'calm'
           : scene
   const testFogEvent: RareEventState | null = testMode === 'fog'
@@ -988,6 +1001,7 @@ function App() {
         )}
         <GlobalMoon visible={displayLayers.moon} halo={worldEventsActive && displayLayers.moon && moonHalo} />
         <NightLandLayer visible={displayScene !== 'black'} moonVisible={displayLayers.moon} scene={displayScene} forceGlimpse={testMode === 'land' || testMode === 'elements'} cabinTest={testMode === 'cabin'} />
+        <FireBalloonLayer scene={displayScene} />
         {/* Owls live on the land (the oak, the shore forest), so they draw above it. */}
         {worldEventsActive && aliveRareEvents.filter((event) => isOwlEvent(event.kind)).map((event) => (
           <RareSkyEventLayer
@@ -1249,6 +1263,25 @@ function App() {
 
         <div className="utility-section">
           <div className="utility-section-title">Utilities</div>
+          {sharedSkyOn && (
+            <button
+              type="button"
+              className={`utility-menu-row ${lanternSentAt !== null ? 'active' : ''}`}
+              onClick={() => {
+                if (!canSendLantern()) return
+                setShowUtilities(false)
+                void sendLantern()
+                setLanternSentAt(worldClock.wallNow())
+              }}
+              aria-label="Send up a fire lantern"
+            >
+              <span className="utility-menu-copy">
+                <strong>Send up a lantern</strong>
+                <small>Everyone awake here tonight will see it</small>
+              </span>
+              <span className="utility-menu-state">{lanternSentAt !== null && !canSendLantern() ? 'Rising' : ''}</span>
+            </button>
+          )}
           <button
             type="button"
             className={`utility-menu-row ${showClock ? 'active' : ''}`}
