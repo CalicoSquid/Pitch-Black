@@ -28,12 +28,20 @@ export type OwlEyes = {
   turn?: number
   /** Pupil size, 0 a pinprick .. 1 fully dilated. */
   pupil?: number
+  /** A third eye between the two, a little higher (what the saucer gave
+   * back): its lid openness, 0 or absent for none. */
+  third?: number
 }
 
 const EYE_ANGLE = 0.62 // radians from the face's centre line to each eye
 
 function clamp01(value: number) {
   return Math.max(0, Math.min(1, value))
+}
+
+function smoothStep(value: number) {
+  const t = clamp01(value)
+  return t * t * (3 - 2 * t)
 }
 
 function clampUnit(value: number | undefined) {
@@ -52,19 +60,20 @@ export function drawOwlEyes(ctx: CanvasRenderingContext2D, eyes: OwlEyes) {
   const headRadius = eyes.spacing / (2 * Math.sin(EYE_ANGLE))
   const turnAngle = turn * (Math.PI * 0.5 + EYE_ANGLE)
 
-  const eye = (side: -1 | 1, open: number, bias: number) => {
+  const eye = (side: -1 | 0 | 1, open: number, bias: number, size = 1, lift = 0) => {
     const angle = side * EYE_ANGLE + turnAngle
     const facing = Math.cos(angle)
     if (facing <= 0.02) return
     const x = eyes.x + headRadius * Math.sin(angle)
     const squash = Math.pow(facing, 0.8)
-    const rx = eyes.rx * (1 + bias) * (1 + wide * 0.16) * squash
-    const ry = eyes.rx * (0.67 + wide * 0.3)
+    const rx = eyes.rx * size * (1 + bias) * (1 + wide * 0.16) * squash
+    const ry = eyes.rx * size * (0.67 + wide * 0.3)
     const alpha = eyes.alpha * clamp01(facing * 3)
-    drawEye(ctx, x, eyes.y, rx, ry, alpha, open, lookX, lookY, pupil, wide)
+    drawEye(ctx, x, eyes.y - lift, rx, ry, alpha, open, lookX, lookY, pupil, wide)
   }
 
   eye(-1, clamp01(eyes.openLeft), -0.035)
+  if (eyes.third && eyes.third > 0) eye(0, clamp01(eyes.third), 0, 0.86, eyes.spacing * 0.2)
   eye(1, clamp01(eyes.openRight), 0.025)
 }
 
@@ -134,4 +143,15 @@ function drawEye(
     ctx.fillRect(x - rx - 1, lidY, rx * 2 + 2, Math.max(0.35, ry * 0.14))
   }
   ctx.restore()
+}
+
+/** How far above the branch the eyes sit, scaled with the tree. */
+export function owlEyeLift(treeSize: number) {
+  return Math.max(4, treeSize * 0.075)
+}
+
+export function owlBlinkOpen(elapsed: number, center: number, halfWidth: number) {
+  const distance = Math.abs(elapsed - center)
+  if (distance >= halfWidth) return 1
+  return smoothStep(distance / halfWidth)
 }

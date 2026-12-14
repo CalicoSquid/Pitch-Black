@@ -364,7 +364,9 @@ function App() {
     if (testMode !== 'fog' && testMode !== 'moon-veil' && testMode !== 'owl' && testMode !== 'owl-army' && testMode !== 'owl-ufo' && testMode !== 'aurora' && testMode !== 'supernova' && testMode !== 'train' && testMode !== 'lantern' && testMode !== 'meteor' && testMode !== 'meteor-shower' && testMode !== 'great-meteor' && testMode !== 'fireballs' && testMode !== 'owl-eyes') return
     const interval = testMode === 'fog'
       ? 90_000
-      : testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo'
+      : testMode === 'owl-ufo'
+        ? 26_000
+      : testMode === 'owl' || testMode === 'owl-army'
         ? 18_000
         : testMode === 'owl-eyes'
           ? 14_000

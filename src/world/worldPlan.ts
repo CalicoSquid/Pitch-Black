@@ -113,7 +113,7 @@ export const RARE_DURATION: Record<RareEventKind, number> = {
   'impossible-star': 32_000,
   owl: 9_600,
   'owl-army': 7_650,
-  'owl-ufo': 15_600,
+  'owl-ufo': 21_600,
 }
 
 export function isHeroKind(kind: RareEventKind) {

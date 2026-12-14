@@ -6,7 +6,8 @@ import { surfaceYAt, worldBaseY } from '../world/worldState'
 import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
 import { worldClock } from '../world/worldClock'
 import { reflectMeteor, type MeteorOnWater } from '../world/meteorReflection'
-import { drawOwlEyes } from './owlEyes'
+import { drawOwlEyes, owlBlinkOpen, owlEyeLift } from './owlEyes'
+import { drawOwlUfo, OWL_UFO_MS } from './owlUfo'
 import { owlReacts } from './owlMind'
 
 import { holdLandLight } from '../world/landLight'
@@ -770,17 +771,6 @@ function drawSupernova(ctx: CanvasRenderingContext2D, width: number, height: num
   ctx.restore()
 }
 
-/** How far above the branch the eyes sit, scaled with the tree. */
-function owlEyeLift(treeSize: number) {
-  return Math.max(4, treeSize * 0.075)
-}
-
-function owlBlinkOpen(elapsed: number, center: number, halfWidth: number) {
-  const distance = Math.abs(elapsed - center)
-  if (distance >= halfWidth) return 1
-  return smoothStep(distance / halfWidth)
-}
-
 function drawOwl(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, id: number) {
   const duration = 9_600
   if (elapsed < 0 || elapsed > duration) return
@@ -864,138 +854,6 @@ function drawOwlArmy(ctx: CanvasRenderingContext2D, width: number, height: numbe
   }
 }
 
-
-function drawOwlUfo(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, id: number) {
-  const duration = 15_600
-  if (elapsed < 0 || elapsed > duration) return
-
-  // The craft comes for the owl on its branch.
-  const perch = owlPerch(width, height)
-  const leftSide = perch.x < width / 2
-  const perchX = perch.x
-  const terrainY = perch.y
-  const baseY = perch.y - owlEyeLift(perch.size)
-
-  const hoverX = Math.max(width * 0.10, Math.min(width * 0.90, perchX + (leftSide ? width * 0.018 : -width * 0.018)))
-  const hoverY = Math.max(height * 0.13, Math.min(height * 0.43, baseY - Math.max(88, height * 0.19)))
-  const entryFromRight = !leftSide
-  const entryX = entryFromRight ? width * 1.08 : -width * 0.08
-  const entryY = height * (0.14 + seededFrac(id * 31.1 + 9.7) * 0.12)
-
-  const arrival = smoothStep((elapsed - 6_850) / 2_150)
-  const hoverDrift = Math.sin((elapsed - 7_800) * 0.00145 + id * 0.17) * Math.min(2.6, height * 0.004)
-  let saucerX = entryX + (hoverX - entryX) * arrival
-  let saucerY = entryY + (hoverY - entryY) * arrival + hoverDrift
-
-  const zip = smoothStep((elapsed - 12_000) / 1_550)
-  const zipAccel = zip * zip
-  if (zip > 0) {
-    const exitDirection = leftSide ? -1 : 1
-    saucerX += exitDirection * width * 0.90 * zipAccel
-    saucerY -= height * 0.60 * zipAccel
-  }
-
-  const saucerFadeIn = smoothStep((elapsed - 6_650) / 850)
-  const saucerFadeOut = 1 - smoothStep((elapsed - 13_050) / 850)
-  const saucerAlpha = clamp01(saucerFadeIn * saucerFadeOut)
-
-  const beamIn = smoothStep((elapsed - 8_850) / 650)
-  const beamOut = 1 - smoothStep((elapsed - 11_520) / 520)
-  const beamStrength = clamp01(beamIn * beamOut * (1 - zip))
-  const lift = smoothStep((elapsed - 9_150) / 2_450)
-  const owlTargetY = saucerY + Math.max(14, height * 0.028)
-  const owlY = baseY + (owlTargetY - baseY) * lift
-  const owlX = perchX + (saucerX - perchX) * lift * 0.92
-
-  if (beamStrength > 0.001) {
-    const beamTopY = saucerY + Math.max(4, height * 0.006)
-    const beamBottomY = Math.min(terrainY + 2, owlY + Math.max(24, height * 0.055))
-    const topHalf = Math.max(4.5, width * 0.004)
-    const bottomHalf = Math.max(14, width * 0.017)
-    const beam = ctx.createLinearGradient(0, beamTopY, 0, beamBottomY)
-    beam.addColorStop(0, `rgba(176,207,222,${0.055 * beamStrength})`)
-    beam.addColorStop(0.55, `rgba(162,198,216,${0.035 * beamStrength})`)
-    beam.addColorStop(1, 'rgba(152,190,209,0)')
-    ctx.fillStyle = beam
-    ctx.beginPath()
-    ctx.moveTo(saucerX - topHalf, beamTopY)
-    ctx.lineTo(saucerX + topHalf, beamTopY)
-    ctx.lineTo(owlX + bottomHalf, beamBottomY)
-    ctx.lineTo(owlX - bottomHalf, beamBottomY)
-    ctx.closePath()
-    ctx.fill()
-
-  }
-
-  // Keep the owl identical in spirit to the accepted sighting: two imperfect,
-  // warm points with the same blinks. During the beam they simply leave the perch.
-  const owlFadeIn = smoothStep(elapsed / 1_050)
-  const owlFadeOut = 1 - smoothStep((elapsed - 11_650) / 850)
-  const owlPresence = clamp01(owlFadeIn * owlFadeOut)
-  if (owlPresence > 0) {
-    // As the owl is lifted toward the distant craft, let the eyes recede in
-    // perspective rather than staying screen-sized all the way up.
-    const perspectiveScale = 1 - lift * 0.44
-    const spacing = Math.max(9.5, Math.min(15.5, width * 0.0105)) * perspectiveScale
-    const eyeRadiusX = Math.max(1.8, Math.min(2.8, width * 0.0020)) * perspectiveScale
-    const firstLeft = owlBlinkOpen(elapsed, 2_920, 175)
-    const firstRight = owlBlinkOpen(elapsed, 2_965, 168)
-    const secondLeft = owlBlinkOpen(elapsed, 4_410, 190)
-    const secondRight = owlBlinkOpen(elapsed, 4_355, 184)
-    const leftOpen = Math.max(0.025, firstLeft * secondLeft)
-    const rightOpen = Math.max(0.025, firstRight * secondRight)
-    const breath = 0.91 + Math.sin(elapsed * 0.0021 + id * 0.37) * 0.09
-    const alpha = owlPresence * breath
-    // Once the craft is in sight the owl cannot look at anything else, and
-    // in the beam its eyes go wide.
-    const eyes = owlReacts({
-      key: `owl-ufo-${id}`,
-      id,
-      elapsed,
-      width,
-      height,
-      eyes: { x: owlX, y: owlY, spacing, rx: eyeRadiusX, alpha, openLeft: leftOpen, openRight: rightOpen },
-      focus: saucerAlpha > 0.25 ? { x: saucerX, y: saucerY } : null,
-    })
-    const alarm = Math.max(eyes.wide ?? 0, beamStrength)
-    drawOwlEyes(ctx, { ...eyes, wide: alarm, pupil: 0.2 + alarm * 0.8 })
-  }
-
-  if (saucerAlpha > 0.001) {
-    const scale = Math.max(0.72, Math.min(1.22, width / 1100))
-    const saucerW = 34 * scale
-    const saucerH = 8.4 * scale
-    ctx.save()
-    ctx.translate(saucerX, saucerY)
-    ctx.rotate((entryFromRight ? -1 : 1) * 0.012 + Math.sin(elapsed * 0.0011) * 0.006)
-
-    // Mostly-black craft: it is discovered through the faint cold rim and tiny
-    // under-lights rather than presented as a bright sci-fi prop.
-    ctx.fillStyle = `rgba(5,8,11,${0.94 * saucerAlpha})`
-    ctx.beginPath()
-    ctx.ellipse(0, 0, saucerW * 0.50, saucerH * 0.50, 0, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.fillStyle = `rgba(11,15,19,${0.88 * saucerAlpha})`
-    ctx.beginPath()
-    ctx.ellipse(0, -saucerH * 0.22, saucerW * 0.22, saucerH * 0.36, 0, Math.PI, Math.PI * 2)
-    ctx.fill()
-
-    ctx.strokeStyle = `rgba(151,177,191,${0.18 * saucerAlpha})`
-    ctx.lineWidth = 0.55
-    ctx.beginPath()
-    ctx.ellipse(0, 0, saucerW * 0.50, saucerH * 0.50, 0, 0, Math.PI * 2)
-    ctx.stroke()
-
-    const lampAlpha = 0.19 * saucerAlpha * (0.84 + Math.sin(elapsed * 0.0032) * 0.16)
-    for (const dx of [-0.22, 0, 0.22]) {
-      ctx.beginPath()
-      ctx.arc(saucerW * dx, saucerH * 0.30, Math.max(0.55, scale * 0.62), 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(168,204,220,${lampAlpha})`
-      ctx.fill()
-    }
-    ctx.restore()
-  }
-}
 
 function drawDistantStorm(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, id: number) {
   const duration = 72_000
@@ -1117,6 +975,53 @@ function playOwlCall(soundOn: boolean, eventId: number, isEventCurrent: () => bo
     })
 }
 
+/**
+ * Back on its branch with an extra eye: one short "hoo?" from the real
+ * recording (its first single note), slowed and rising at the end, so it
+ * sounds like a question.
+ */
+function playDazedOwlHoo(soundOn: boolean, isEventCurrent: () => boolean) {
+  if (!soundOn) return
+  const ac = getPitchAudio()
+  if (!ac) return
+  const transientGeneration = getPitchAudioTransientGeneration()
+  void loadPitchAudioAsset(ac, OWL_CALL_FILE)
+    .then((buffer) => {
+      if (ac.state !== 'running' || !isEventCurrent()) return
+      if (transientGeneration !== getPitchAudioTransientGeneration()) return
+      const offset = 0.84
+      const length = 0.84
+      if (buffer.duration < offset + length) return
+      const source = ac.createBufferSource()
+      const filter = ac.createBiquadFilter()
+      const gain = ac.createGain()
+      source.buffer = buffer
+      filter.type = 'lowpass'
+      filter.frequency.value = 3400
+      filter.Q.value = 0.3
+
+      const now = ac.currentTime
+      // Starts low and slow, lifts at the end.
+      source.playbackRate.setValueAtTime(0.86, now)
+      source.playbackRate.setValueAtTime(0.86, now + 0.42)
+      source.playbackRate.linearRampToValueAtTime(1.12, now + 0.86)
+      const heard = 0.92
+      gain.gain.setValueAtTime(0.0001, now)
+      gain.gain.exponentialRampToValueAtTime(0.3, now + 0.06)
+      gain.gain.setValueAtTime(0.3, now + heard - 0.2)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + heard)
+      source.connect(filter).connect(gain).connect(getPitchAudioTransientOutput(ac))
+      source.onended = () => {
+        try { source.disconnect() } catch { /* harmless */ }
+        try { filter.disconnect() } catch { /* harmless */ }
+        try { gain.disconnect() } catch { /* harmless */ }
+      }
+      source.start(now, offset, length)
+      source.stop(now + heard + 0.05)
+    })
+    .catch(() => undefined)
+}
+
 function playAbductedOwlCall(soundOn: boolean) {
   if (!soundOn) return
   const ac = getPitchAudio()
@@ -1230,7 +1135,7 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
       if (kind === 'impossible-star') return 32_000
       if (kind === 'owl') return 9_600
       if (kind === 'owl-army') return 7_650
-      if (kind === 'owl-ufo') return 15_600
+      if (kind === 'owl-ufo') return OWL_UFO_MS
       return 0
     }
 
@@ -1295,7 +1200,15 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
         if (requested.kind === 'owl-ufo') {
           ufoHootTimer = worldClock.setTimeout(() => {
             playAbductedOwlCall(soundRef.current)
-            ufoHootTimer = null
+            // Then, once it is back on the branch, the dazed "hoo?".
+            ufoHootTimer = worldClock.setTimeout(() => {
+              playDazedOwlHoo(soundRef.current, () => {
+                if (disposed) return false
+                const current = eventRef.current
+                return current?.id === requested.id && current.kind === requested.kind
+              })
+              ufoHootTimer = null
+            }, 16_900 - 12_050)
           }, 12_050)
         }
       }
