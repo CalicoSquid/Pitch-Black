@@ -40,10 +40,13 @@ export function loadPitchAudioAsset(audioCtx: AudioContext, fileName: string) {
 }
 
 
-/** Owl call phrases; slice offsets live in RareEventLayers' playOwlCall. Rename the
+/** Owl sounds sprite; slice offsets live in RareEventLayers' OWL_SOUNDS. Rename the
  * file (not just replace it) whenever those offsets change, so cache-first clients
  * never pair new offsets with an old cached recording. */
-export const OWL_CALL_FILE = 'owl-field-v2.mp3'
+export const OWL_CALL_FILE = 'owl-el-v2.mp3'
+
+/** The abduction craft's sounds, a sprite like the owl's (offsets in RareEventLayers' UFO_SOUNDS). */
+export const UFO_SOUND_FILE = 'ufo-el-v1.mp3'
 
 /** Ember fire bed, loaded only when a fire is actually burning. */
 export const EMBER_FIRE_FILE = 'ember-fire-loop.mp3'

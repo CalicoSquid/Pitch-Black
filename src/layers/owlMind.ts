@@ -65,6 +65,14 @@ function smoothStep(value: number) {
   return t * t * (3 - 2 * t)
 }
 
+const startleListeners = new Set<() => void>()
+
+/** Called whenever a watching owl is startled (the event layer gives it a cry). */
+export function onOwlStartle(listener: () => void) {
+  startleListeners.add(listener)
+  return () => { startleListeners.delete(listener) }
+}
+
 const STARTLE_MS = 2_700
 const SNAP_MS = 85
 
@@ -153,11 +161,13 @@ export function owlReacts(moment: OwlMoment): OwlEyes {
     mind.flashSeen = lastFlashAt
     mind.startleAt = mind.seen
     mind.startleX = lightningGroundStrikeSignal.x
+    startleListeners.forEach((listener) => listener())
   } else if (lastFlashAt !== mind.flashSeen) {
     mind.flashSeen = lastFlashAt
     if (mind.seen - mind.startleAt > STARTLE_MS) {
       mind.startleAt = mind.seen
       mind.startleX = null
+      startleListeners.forEach((listener) => listener())
     }
   }
   const since = mind.seen - mind.startleAt

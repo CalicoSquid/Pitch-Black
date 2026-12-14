@@ -1,6 +1,6 @@
 import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../rendering/canvasBudget'
 import { useEffect, useRef } from 'react'
-import { loadPitchAudioAsset, OWL_CALL_FILE } from '../audio/audioAssets'
+import { loadPitchAudioAsset, OWL_CALL_FILE, UFO_SOUND_FILE } from '../audio/audioAssets'
 import { getPitchAudio, getPitchAudioTransientGeneration, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { surfaceYAt, worldBaseY } from '../world/worldState'
 import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
@@ -8,7 +8,7 @@ import { worldClock } from '../world/worldClock'
 import { reflectMeteor, type MeteorOnWater } from '../world/meteorReflection'
 import { drawOwlEyes, owlBlinkOpen, owlEyeLift } from './owlEyes'
 import { drawOwlUfo, OWL_UFO_MS } from './owlUfo'
-import { owlReacts } from './owlMind'
+import { onOwlStartle, owlReacts } from './owlMind'
 
 import { holdLandLight } from '../world/landLight'
 import { lakeTopY, owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
@@ -947,171 +947,88 @@ function playMeteorBoom(soundOn: boolean) {
   source.start()
 }
 
-function playOwlCall(soundOn: boolean, eventId: number, isEventCurrent: () => boolean) {
-  if (!soundOn) return
-  const ac = getPitchAudio()
-  if (!ac) return
-  const transientGeneration = getPitchAudioTransientGeneration()
-
-  // Real field recording (CC0 tawny owl, see AUDIO_SOURCES.md): six complete
-  // "hoo … hu-hoooo" phrases laid end to end with silence between them, so each
-  // sighting picks one whole phrase. Every slice stays under ~6 s so the owl-ufo
-  // abduction cue (6.7 s after the hoot) never overlaps it.
-  const callSlices = [
-    { offset: 0.5, duration: 5.0 },
-    { offset: 6.3, duration: 4.95 },
-    { offset: 12.05, duration: 5.7 },
-    { offset: 18.55, duration: 5.3 },
-    { offset: 24.65, duration: 5.35 },
-    { offset: 30.8, duration: 5.1 },
-  ]
-  const slice = callSlices[Math.abs(eventId) % callSlices.length]
-
-  void loadPitchAudioAsset(ac, OWL_CALL_FILE)
-    .then((buffer) => {
-      if (ac.state !== 'running' || !isEventCurrent()) return
-      if (transientGeneration !== getPitchAudioTransientGeneration()) return
-      const duration = Math.min(slice.duration, Math.max(0.5, buffer.duration - slice.offset - 0.05))
-      if (duration <= 0.2) return
-
-      const source = ac.createBufferSource()
-      const filter = ac.createBiquadFilter()
-      const gain = ac.createGain()
-      const output = getPitchAudioTransientOutput(ac)
-      source.buffer = buffer
-      filter.type = 'lowpass'
-      filter.frequency.value = 4200
-      filter.Q.value = 0.22
-
-      const now = ac.currentTime
-      gain.gain.setValueAtTime(0.0001, now)
-      gain.gain.exponentialRampToValueAtTime(0.38, now + 0.12)
-      gain.gain.setValueAtTime(0.38, now + Math.max(0.15, duration - 0.55))
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
-      source.connect(filter).connect(gain).connect(output)
-      source.onended = () => {
-        try { source.disconnect() } catch { /* harmless */ }
-        try { filter.disconnect() } catch { /* harmless */ }
-        try { gain.disconnect() } catch { /* harmless */ }
-      }
-      source.start(now, slice.offset, duration)
-    })
-    .catch(() => {
-      // Silence is preferable to falling back to a synthetic animal call.
-    })
-}
+type SpriteSound = { offset: number; duration: number; gain: number }
 
 /**
- * Back on its branch with an extra eye: one short "hoo?" from the real
- * recording (its first single note), slowed and rising at the end, so it
- * sounds like a question.
+ * The owl's voice: six ElevenLabs sounds in one file (see AUDIO_SOURCES.md),
+ * each a slice at a known offset. Levels are set in the file; gain here
+ * only places each one in the night.
  */
-function playDazedOwlHoo(soundOn: boolean, isEventCurrent: () => boolean) {
+const OWL_SOUNDS = {
+  hoot: { offset: 0, duration: 5.0, gain: 0.38 },
+  alarm: { offset: 5.4, duration: 0.62, gain: 0.26 },
+  taken: { offset: 6.42, duration: 0.95, gain: 0.3 },
+  dazed: { offset: 7.77, duration: 0.63, gain: 0.32 },
+  wings: { offset: 8.8, duration: 0.68, gain: 0.2 },
+  army: { offset: 9.88, duration: 2.45, gain: 0.24 },
+} as const satisfies Record<string, SpriteSound>
+export type OwlSound = keyof typeof OWL_SOUNDS
+
+/** The abduction craft, the same way: a loopable hum, the beam, two zips. */
+const UFO_SOUNDS = {
+  hum: { offset: 0, duration: 6.0, gain: 0.16 },
+  beam: { offset: 6.4, duration: 2.45, gain: 0.2 },
+  away: { offset: 9.25, duration: 1.0, gain: 0.22 },
+  in: { offset: 10.65, duration: 0.82, gain: 0.2 },
+} as const satisfies Record<string, SpriteSound>
+type UfoSound = keyof typeof UFO_SOUNDS
+
+/**
+ * Plays one slice of a sprite. With hold, the slice loops for that many
+ * seconds, fading in and out over fade seconds (the hum).
+ */
+function playSprite(
+  soundOn: boolean,
+  file: string,
+  sound: SpriteSound,
+  isEventCurrent: () => boolean = () => true,
+  hold?: { seconds: number; fadeIn: number; fadeOut: number },
+) {
   if (!soundOn) return
   const ac = getPitchAudio()
   if (!ac) return
   const transientGeneration = getPitchAudioTransientGeneration()
-  void loadPitchAudioAsset(ac, OWL_CALL_FILE)
+  void loadPitchAudioAsset(ac, file)
     .then((buffer) => {
       if (ac.state !== 'running' || !isEventCurrent()) return
       if (transientGeneration !== getPitchAudioTransientGeneration()) return
-      const offset = 0.84
-      const length = 0.84
-      if (buffer.duration < offset + length) return
+      const duration = Math.min(sound.duration, buffer.duration - sound.offset)
+      if (duration <= 0.1) return
       const source = ac.createBufferSource()
-      const filter = ac.createBiquadFilter()
       const gain = ac.createGain()
       source.buffer = buffer
-      filter.type = 'lowpass'
-      filter.frequency.value = 3400
-      filter.Q.value = 0.3
-
       const now = ac.currentTime
-      // Starts low and slow, lifts at the end.
-      source.playbackRate.setValueAtTime(0.86, now)
-      source.playbackRate.setValueAtTime(0.86, now + 0.42)
-      source.playbackRate.linearRampToValueAtTime(1.12, now + 0.86)
-      const heard = 0.92
+      const length = hold ? hold.seconds : duration
+      const fadeIn = hold ? hold.fadeIn : 0.03
+      const fadeOut = hold ? hold.fadeOut : 0.08
       gain.gain.setValueAtTime(0.0001, now)
-      gain.gain.exponentialRampToValueAtTime(0.3, now + 0.06)
-      gain.gain.setValueAtTime(0.3, now + heard - 0.2)
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + heard)
-      source.connect(filter).connect(gain).connect(getPitchAudioTransientOutput(ac))
+      gain.gain.exponentialRampToValueAtTime(sound.gain, now + fadeIn)
+      gain.gain.setValueAtTime(sound.gain, now + Math.max(fadeIn, length - fadeOut))
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + length)
+      source.connect(gain).connect(getPitchAudioTransientOutput(ac))
       source.onended = () => {
         try { source.disconnect() } catch { /* harmless */ }
-        try { filter.disconnect() } catch { /* harmless */ }
         try { gain.disconnect() } catch { /* harmless */ }
       }
-      source.start(now, offset, length)
-      source.stop(now + heard + 0.05)
+      if (hold) {
+        source.loop = true
+        source.loopStart = sound.offset
+        source.loopEnd = sound.offset + duration
+        source.start(now, sound.offset)
+        source.stop(now + length + 0.05)
+      } else {
+        source.start(now, sound.offset, duration)
+      }
     })
     .catch(() => undefined)
 }
 
-function playAbductedOwlCall(soundOn: boolean) {
-  if (!soundOn) return
-  const ac = getPitchAudio()
-  if (!ac) return
+function playOwlSound(soundOn: boolean, name: OwlSound, isEventCurrent?: () => boolean) {
+  playSprite(soundOn, OWL_CALL_FILE, OWL_SOUNDS[name], isEventCurrent)
+}
 
-  const now = ac.currentTime
-  const duration = 1.15
-  const output = getPitchAudioTransientOutput(ac)
-  const filter = ac.createBiquadFilter()
-  const gain = ac.createGain()
-  filter.type = 'lowpass'
-  filter.frequency.setValueAtTime(620, now)
-  filter.frequency.exponentialRampToValueAtTime(430, now + duration)
-  filter.Q.value = 0.5
-  gain.gain.setValueAtTime(0.0001, now)
-  // The real field-recorded arrival hoot is substantially stronger than the
-  // original synthesized owl. Keep the accepted abducted voice/timing intact,
-  // but restore its old perceptual relationship so the warped departure is
-  // actually audible after the real call rather than disappearing ~25 dB below it.
-  gain.gain.exponentialRampToValueAtTime(0.050, now + 0.08)
-  gain.gain.exponentialRampToValueAtTime(0.021, now + 0.42)
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
-  gain.connect(filter).connect(output)
-
-  const voice = ac.createOscillator()
-  voice.type = 'sine'
-  voice.frequency.setValueAtTime(154, now)
-  voice.frequency.exponentialRampToValueAtTime(186, now + 0.44)
-  voice.frequency.exponentialRampToValueAtTime(228, now + duration)
-  voice.connect(gain)
-
-  const body = ac.createOscillator()
-  const bodyGain = ac.createGain()
-  body.type = 'triangle'
-  body.frequency.setValueAtTime(77, now)
-  body.frequency.exponentialRampToValueAtTime(112, now + duration)
-  bodyGain.gain.value = 0.12
-  body.connect(bodyGain).connect(gain)
-
-  let ended = 0
-  const disconnectVoice = () => {
-    try { voice.disconnect() } catch { /* harmless */ }
-    ended += 1
-    if (ended >= 2) {
-      try { bodyGain.disconnect() } catch { /* harmless */ }
-      try { gain.disconnect() } catch { /* harmless */ }
-      try { filter.disconnect() } catch { /* harmless */ }
-    }
-  }
-  const disconnectBody = () => {
-    try { body.disconnect() } catch { /* harmless */ }
-    ended += 1
-    if (ended >= 2) {
-      try { bodyGain.disconnect() } catch { /* harmless */ }
-      try { gain.disconnect() } catch { /* harmless */ }
-      try { filter.disconnect() } catch { /* harmless */ }
-    }
-  }
-  voice.onended = disconnectVoice
-  body.onended = disconnectBody
-  voice.start(now)
-  body.start(now)
-  voice.stop(now + duration)
-  body.stop(now + duration)
+function playUfoSound(soundOn: boolean, name: UfoSound, isEventCurrent?: () => boolean, hold?: { seconds: number; fadeIn: number; fadeOut: number }) {
+  playSprite(soundOn, UFO_SOUND_FILE, UFO_SOUNDS[name], isEventCurrent, hold)
 }
 
 export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerProps) {
@@ -1142,7 +1059,13 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
     let lastRenderedAt = 0
     let boomTimer: number | null = null
     let owlTimer: number | null = null
-    let ufoHootTimer: number | null = null
+    let cueTimers: number[] = []
+    // A startled owl cries out (once per startle; see owlMind).
+    const stopStartleCry = onOwlStartle(() => playOwlSound(soundRef.current, 'alarm'))
+    const clearCues = () => {
+      for (const timer of cueTimers) worldClock.clearTimeout(timer)
+      cueTimers = []
+    }
     let auroraField: AuroraFieldRuntime | null = null
     let disposed = false
 
@@ -1179,10 +1102,7 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
           worldClock.clearTimeout(owlTimer)
           owlTimer = null
         }
-        if (ufoHootTimer !== null) {
-          worldClock.clearTimeout(ufoHootTimer)
-          ufoHootTimer = null
-        }
+        clearCues()
         ctx.clearRect(0, 0, width, height)
         raf = requestSceneFrame(draw)
         return
@@ -1191,7 +1111,7 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
       if (requested.id !== currentId || requested.kind !== currentKind) {
         if (boomTimer !== null) worldClock.clearTimeout(boomTimer)
         if (owlTimer !== null) worldClock.clearTimeout(owlTimer)
-        if (ufoHootTimer !== null) worldClock.clearTimeout(ufoHootTimer)
+        clearCues()
         currentId = requested.id
         currentKind = requested.kind
         startedAt = time
@@ -1205,37 +1125,46 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
           }, 12_300)
         }
         if (requested.kind === 'owl' || requested.kind === 'owl-army' || requested.kind === 'owl-ufo') {
+          const isCurrent = () => {
+            if (disposed) return false
+            const current = eventRef.current
+            return current?.id === requested.id && current.kind === requested.kind
+          }
           if (soundRef.current) {
             const owlAudio = getPitchAudio()
             if (owlAudio) void loadPitchAudioAsset(owlAudio, OWL_CALL_FILE).catch(() => undefined)
           }
           owlTimer = worldClock.setTimeout(() => {
             publishAmbientOwlHoot()
-            playOwlCall(
-              soundRef.current,
-              requested.id,
-              () => {
-                if (disposed) return false
-                const current = eventRef.current
-                return current?.id === requested.id && current.kind === requested.kind
-              },
-            )
+            playOwlSound(soundRef.current, 'hoot', isCurrent)
             owlTimer = null
           }, 5_350)
-        }
-        if (requested.kind === 'owl-ufo') {
-          ufoHootTimer = worldClock.setTimeout(() => {
-            playAbductedOwlCall(soundRef.current)
-            // Then, once it is back on the branch, the dazed "hoo?".
-            ufoHootTimer = worldClock.setTimeout(() => {
-              playDazedOwlHoo(soundRef.current, () => {
-                if (disposed) return false
-                const current = eventRef.current
-                return current?.id === requested.id && current.kind === requested.kind
-              })
-              ufoHootTimer = null
-            }, 16_900 - 12_050)
-          }, 12_050)
+          const cue = (at: number, name: OwlSound) => {
+            cueTimers.push(worldClock.setTimeout(() => playOwlSound(soundRef.current, name, isCurrent), at))
+          }
+          // The army answers; the abducted owl is pulled up, lands back with
+          // a flutter, and asks.
+          if (requested.kind === 'owl-army') cue(6_000, 'army')
+          if (requested.kind === 'owl-ufo') {
+            if (soundRef.current) {
+              const ufoAudio = getPitchAudio()
+              if (ufoAudio) void loadPitchAudioAsset(ufoAudio, UFO_SOUND_FILE).catch(() => undefined)
+            }
+            const craft = (at: number, name: UfoSound, hold?: { seconds: number; fadeIn: number; fadeOut: number }) => {
+              cueTimers.push(worldClock.setTimeout(() => playUfoSound(soundRef.current, name, isCurrent, hold), at))
+            }
+            // Timed to owlUfo: it arrives, beams, zips off; comes back, beams, leaves.
+            craft(6_650, 'hum', { seconds: 7.2, fadeIn: 1.2, fadeOut: 1.1 })
+            craft(8_850, 'beam')
+            craft(12_000, 'away')
+            craft(14_750, 'in')
+            craft(14_900, 'hum', { seconds: 2.9, fadeIn: 0.3, fadeOut: 0.8 })
+            craft(15_500, 'beam')
+            craft(16_800, 'away')
+            cue(11_250, 'taken')
+            cue(16_250, 'wings')
+            cue(16_900, 'dazed')
+          }
         }
       }
 
@@ -1295,7 +1224,8 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
       cancelSceneFrame(raf)
       if (boomTimer !== null) worldClock.clearTimeout(boomTimer)
       if (owlTimer !== null) worldClock.clearTimeout(owlTimer)
-      if (ufoHootTimer !== null) worldClock.clearTimeout(ufoHootTimer)
+      clearCues()
+      stopStartleCry()
       window.removeEventListener('resize', resize)
       surface.dispose()
     }
