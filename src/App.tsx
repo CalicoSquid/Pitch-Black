@@ -1,3 +1,4 @@
+import { shoreTest } from './world/shoreLife'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Circle, Moon, Snowflake, CloudRain, CloudLightning, Flame, Sparkles, Volume2, VolumeX, Orbit } from 'lucide-react'
 import './App.css'
@@ -102,7 +103,7 @@ function readLanternTestOptions() {
   const reaction = params.get('reaction')
   const weather = params.get('weather')
   return {
-    reaction: reaction === 'owl' || reaction === 'lightning' ? reaction : null,
+    reaction: reaction === 'owl' || reaction === 'lightning' || reaction === 'train' ? reaction : null,
     weather: weather === 'rain' || weather === 'snow' || weather === 'ember' ? weather : null,
   } as const
 }
@@ -216,6 +217,7 @@ function formatUtilityWakeTime(timestamp: number, now = worldClock.wallNow()) {
 function App() {
   const testMode = readVisualTestMode()
   const lanternTest = testMode === 'lantern' ? readLanternTestOptions() : { reaction: null, weather: null }
+  useEffect(() => { shoreTest.eyes = testMode === 'train' }, [testMode])
   const [entryMode] = useState(() => typeof window === 'undefined' ? null : readEntryMode(window.location.search))
   const [initialPreferences] = useState(loadPreferences)
   const [entryPreferences] = useState(() => applyEntryMode(initialPreferences, entryMode))
@@ -906,7 +908,7 @@ function App() {
     : testMode === 'meteor-shower'
       ? { id: testEventId, kind: 'meteor-shower', direction: 1, count: 7, duration: 8_000 }
       : null
-  const testTrainEvent: AmbientLifeEvent | null = testMode === 'train'
+  const testTrainEvent: AmbientLifeEvent | null = testMode === 'train' || (testMode === 'lantern' && lanternTest.reaction === 'train')
     ? {
         id: testEventId,
         kind: 'train',

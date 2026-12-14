@@ -4,6 +4,7 @@ import { loadPitchAudioAsset } from '../audio/audioAssets'
 import { getPitchAudio, getPitchAudioOutput } from '../audio/pitchAudio'
 import { usePitchAudioReadyNonce } from '../audio/usePitchAudioReadyNonce'
 import {
+  ambientTrainSignal,
   ambientInteractionSignal,
   clearAmbientLantern,
   clearAmbientTrain,
@@ -241,7 +242,11 @@ function Lantern({
     let lastRenderDirection = direction
     let seenOwlHootVersion = ambientInteractionSignal.owlHootVersion
     let seenIgnitionVersion = lightningIgnitionSignal.version
-    let reaction: 'none' | 'panic' | 'fire-looking' | 'fire-turning' | 'fire-running' | 'fire-trapped' = 'none'
+    let reaction: 'none' | 'panic' | 'fire-looking' | 'fire-turning' | 'fire-running' | 'fire-trapped' | 'train-watching' = 'none'
+    // Trains already watched (or let go by unwatched).
+    let seenTrainId = -1
+    // ?test=lantern&reaction=train always stops to watch, so it can be checked.
+    const trainTest = new URLSearchParams(window.location.search).get('reaction') === 'train'
     // The fire being looked at, and whether it was close enough to matter.
     let lookFireX = 0
     let lookIsNear = false
@@ -407,7 +412,16 @@ function Lantern({
       reaction = fireEscapeDirection === lastRenderDirection ? 'fire-running' : 'fire-turning'
     }
 
+    // Stop to watch a train go by on the far shore, then pick up the walk
+    // exactly where it was left.
+    const endTrainWatch = (time: number) => {
+      if (reaction !== 'train-watching') return
+      startedAt += time - reactionStartedAt
+      reaction = 'none'
+    }
+
     const startOwlPanic = (time: number) => {
+      endTrainWatch(time)
       if (reaction !== 'none') return
       reactionStartedAt = time
       reactionStartX = lastX
@@ -430,7 +444,7 @@ function Lantern({
         }
 
         const owlVersion = ambientInteractionSignal.owlHootVersion
-        if (reaction === 'none' && owlVersion !== seenOwlHootVersion) startOwlPanic(time)
+        if ((reaction === 'none' || reaction === 'train-watching') && owlVersion !== seenOwlHootVersion) startOwlPanic(time)
         seenOwlHootVersion = owlVersion
 
         const ignitionVersion = lightningIgnitionSignal.version
@@ -442,6 +456,7 @@ function Lantern({
         if (pendingFireX !== null && progress > 0.06 && reaction !== 'panic' && reaction !== 'fire-looking') {
           const fireX = pendingFireX
           pendingFireX = null
+          endTrainWatch(time)
           if (reaction === 'none') beginFireDecision(time, width, fireX)
           else decideFire(time, width, fireX)
         }
@@ -452,6 +467,23 @@ function Lantern({
           else {
             lookForced = true
             beginFireDecision(time, width, lastX + direction * width * 0.12)
+          }
+        }
+
+        // A train on the far shore, coming this way: most walkers stop to watch.
+        const train = ambientTrainSignal
+        if (reaction === 'none' && train.active && train.id !== seenTrainId && train.alpha > 0.5
+          && progress > 0.08 && progress < 0.85) {
+          const coming = train.direction * (lastX - train.x)
+          const inView = train.x > -width * 0.04 && train.x < width * 1.04
+          if (inView && coming > 0 && coming < width * 0.45) {
+            seenTrainId = train.id
+            if (trainTest || seeded(seed + train.id * 3.17 + 8.8) < 0.7) {
+              reactionStartedAt = time
+              reactionStartX = lastX
+              reactionStartStepIndex = lastStepIndex
+              reaction = 'train-watching'
+            }
           }
         }
 
@@ -526,6 +558,20 @@ function Lantern({
               startedAt += elapsed
               reaction = 'none'
             }
+          }
+        } else if (reaction === 'train-watching') {
+          const elapsed = time - reactionStartedAt
+          reactionLabel = 'looking'
+          x = reactionStartX
+          walking = false
+          stepPhase = 0.5
+          stepIndex = reactionStartStepIndex
+          // Turn with the train as it passes.
+          renderDirection = train.x < reactionStartX ? -1 : 1
+          const gone = train.direction * (train.x - reactionStartX) > width * 0.42
+          if (!train.active || gone || elapsed > 26_000) {
+            renderDirection = direction
+            endTrainWatch(time)
           }
         } else if (reaction === 'fire-turning') {
           const elapsed = time - reactionStartedAt

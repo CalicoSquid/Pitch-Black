@@ -6,6 +6,7 @@ import { loadPitchAudioAsset } from '../audio/audioAssets'
 import { setContinuousAudioTarget, getPitchAudio, getPitchAudioOutput, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { usePitchAudioReadyNonce } from '../audio/usePitchAudioReadyNonce'
 import { lightTheLand } from '../world/landLight'
+import { wakeCabinForThunder } from '../world/shoreLife'
 import { publishLightningFlash, publishLightningGroundStrike, publishLightningIgnition } from '../world/lightningSignal'
 import {
   ensureWorld,
@@ -631,6 +632,8 @@ export function StormLayer({
           : height * between(0.28, 0.5)
       boltBehindLand = !grounded
       const strength = 0.40 + Math.random() * 0.60
+      // A big strike close by can wake the cabin on the far shore.
+      if (grounded && (strength > 0.82 || thunderTest === 'close')) wakeCabinForThunder(worldClock.now(), thunderTest === 'close')
       const startX = targetX + (Math.random() - 0.5) * width * 0.16
       const segments = 9
 

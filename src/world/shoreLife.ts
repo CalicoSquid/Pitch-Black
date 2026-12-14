@@ -13,6 +13,9 @@ const LAMP = '255, 186, 112'
 
 let trainScratch: HTMLCanvasElement | null = null
 
+/** Test hooks: ?test=train always shows the eyes in the beam. */
+export const shoreTest = { eyes: false }
+
 type TrainWindow = { x: number; y: number; glow: number }
 
 function trainScale(height: number) {
@@ -155,6 +158,8 @@ export function drawShoreTrain(ctx: CanvasRenderingContext2D, width: number, hei
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.drawImage(scratch, 0, 0, width, height)
+  drawEyesInTheBeam(ctx, width, height, seed, noseX, dir, beamLength, s, alpha)
+  ctx.globalAlpha = alpha
 
   // Doubled in the lake: each window a short wavering streak, broken by rain,
   // drawn long and still on ice.
@@ -191,11 +196,26 @@ export function drawShoreTrain(ctx: CanvasRenderingContext2D, width: number, hei
  * back to bed: the lamp lingers a moment and goes out. Times are fixed by the
  * clock (so a recording shows the same night) and the rooms are tiny.
  */
-type CabinNight = { start: number; seed: number }
+type CabinNight = { start: number; seed: number; short?: boolean }
+
+// A close thunderclap can wake whoever is in the cabin: a lamp, a look out of
+// the window, and back to sleep. Not every time, and not twice in a while.
+let thunderWake: number | null = null
+
+export function wakeCabinForThunder(now: number, always = false) {
+  if (cabinEventNear(now)) return
+  if (thunderWake !== null && now - thunderWake < 20 * 60_000) return
+  if (!always && Math.random() > 0.5) return
+  // People take a moment to stir after the bang.
+  thunderWake = now + 2_200 + Math.random() * 2_500
+}
 
 const CABIN_SLOT = 35 * 60_000
 
 function cabinEventNear(now: number, testEvery?: number): CabinNight | null {
+  if (thunderWake !== null && now >= thunderWake && now - thunderWake < 60_000) {
+    return { start: thunderWake, seed: 9_000 + Math.floor(thunderWake / 1000), short: true }
+  }
   if (testEvery) {
     const start = Math.floor(now / testEvery) * testEvery + 1_500
     return { start, seed: Math.floor(now / testEvery) }
@@ -219,6 +239,49 @@ function bulb(age: number, on: number, off: number) {
   return rise * fall * catching
 }
 
+/**
+ * Some trains, the headlamp sweeps over something in the shore forest that
+ * looks back: two pale points of eyeshine that flare in the beam, turn to
+ * follow the train, blink, and are gone. Nothing else of it is ever seen.
+ */
+function drawEyesInTheBeam(ctx: CanvasRenderingContext2D, width: number, height: number, seed: number, noseX: number, dir: number, beamLength: number, s: number, alpha: number) {
+  if (!shoreTest.eyes && seededFrac(seed + 31.7) > 0.45) return
+  const ex = width * (0.18 + seededFrac(seed + 12.9) * 0.64)
+  const cover = shoreCoverY(ex, width, height)
+  const ground = shoreTrackY(ex, width, height)
+  const ey = cover + Math.max(2, (ground - cover) * (0.3 + seededFrac(seed + 3.3) * 0.35))
+  // Ahead of the nose: positive while the beam is coming, negative once past.
+  const ahead = dir * (ex - noseX)
+  let glow = 0
+  if (ahead > 0 && ahead < beamLength) glow = Math.pow(1 - ahead / beamLength, 0.55)
+  else if (ahead <= 0) glow = 1 - smoothStep(clamp01(-ahead / (70 * s)))
+  if (ahead <= 0 && -ahead > 110 * s) return
+  if (glow < 0.01) return
+  // One slow blink as the train goes by.
+  const blinkAt = 26 * s
+  const open = ahead < 0 ? Math.min(1, Math.abs(-ahead - blinkAt) / (5 * s)) : 1
+  if (open < 0.08) return
+  // Once passed, the gaze follows the train.
+  const look = ahead < 0 ? dir * 0.45 * smoothStep(clamp01(-ahead / (30 * s))) : 0
+  const r = Math.max(0.8, 0.9 * s)
+  const spacing = Math.max(3.6, 4.4 * s)
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  for (const side of [-1, 1]) {
+    const x = ex + side * spacing / 2 + look * r
+    const halo = ctx.createRadialGradient(x, ey, 0, x, ey, 5 * s)
+    halo.addColorStop(0, `rgba(206, 236, 190, ${(0.22 * glow * alpha).toFixed(3)})`)
+    halo.addColorStop(1, 'rgba(206, 236, 190, 0)')
+    ctx.fillStyle = halo
+    ctx.fillRect(x - 5 * s, ey - 5 * s, 10 * s, 10 * s)
+    ctx.fillStyle = `rgba(228, 248, 214, ${(0.95 * glow * alpha).toFixed(3)})`
+    ctx.beginPath()
+    ctx.ellipse(x, ey, r, r * 0.8 * open, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
 export type CabinLights = { bed: number; kitchen: number; shadow: number; shadowIn: 'bed' | 'kitchen' }
 
 export function cabinLightsAt(now: number, testEvery?: number): CabinLights | null {
@@ -226,7 +289,7 @@ export function cabinLightsAt(now: number, testEvery?: number): CabinLights | nu
   if (!night) return null
   const age = now - night.start
   const r = (k: number) => seededFrac(night.seed * 3.7 + k * 1.91)
-  const short = r(1) < 0.3
+  const short = night.short ?? r(1) < 0.3
   const kitchenOn = 6_000 + r(2) * 5_000
   const kitchenOff = kitchenOn + 12_000 + r(3) * 14_000
   const bedOff = short ? 14_000 + r(4) * 10_000 : kitchenOff + 4_000 + r(5) * 6_000

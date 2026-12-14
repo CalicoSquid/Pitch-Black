@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { loadPitchAudioAsset, OWL_CALL_FILE } from '../audio/audioAssets'
 import { getPitchAudio, getPitchAudioTransientGeneration, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { surfaceYAt, worldBaseY } from '../world/worldState'
-import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
+import { ambientTrainSignal, publishAmbientOwlHoot } from '../world/ambientLifeSignal'
 import { worldClock } from '../world/worldClock'
 
 import { holdLandLight } from '../world/landLight'
@@ -792,9 +792,14 @@ function drawOwl(ctx: CanvasRenderingContext2D, width: number, height: number, e
   const breath = 0.91 + Math.sin(elapsed * 0.0021 + id * 0.37) * 0.09
   const alpha = presence * breath
 
+  // If a train is passing, the owl's gaze follows its headlamp.
+  const train = ambientTrainSignal
+  const trainLook = train.active ? Math.max(-1, Math.min(1, (train.x - centerX) / (width * 0.3))) * train.alpha : 0
+
   const drawEye = (x: number, openness: number, bias: number) => {
     const yRadius = eyeRadiusY * openness
     if (yRadius < 0.06) return
+    x += trainLook * 1.1
 
     const glowRadius = 5.2 + eyeRadiusX * 1.6
     const glow = ctx.createRadialGradient(x, centerY, 0, x, centerY, glowRadius)
@@ -812,7 +817,7 @@ function drawOwl(ctx: CanvasRenderingContext2D, width: number, height: number, e
     ctx.fill()
 
     ctx.beginPath()
-    ctx.ellipse(x + eyeRadiusX * 0.12, centerY - yRadius * 0.10, eyeRadiusX * 0.34, Math.max(0.12, yRadius * 0.42), 0, 0, Math.PI * 2)
+    ctx.ellipse(x + eyeRadiusX * (0.12 + trainLook * 0.42), centerY - yRadius * 0.10, eyeRadiusX * 0.34, Math.max(0.12, yRadius * 0.42), 0, 0, Math.PI * 2)
     ctx.fillStyle = `rgba(255,226,143,${0.52 * alpha * openness})`
     ctx.fill()
   }
