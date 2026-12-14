@@ -1751,7 +1751,7 @@ html[data-render-quality="low"] .utility-panel {
 .shower-note {
   position: absolute;
   left: 50%;
-  top: max(34px, calc(env(safe-area-inset-top) + 24px));
+  top: max(52px, calc(env(safe-area-inset-top) + 44px));
   transform: translateX(-50%);
   z-index: 30;
   pointer-events: none;
