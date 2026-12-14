@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../rendering/canvasBudget'
 import type { Scene } from '../types'
-import { clamp01, lakeTopY, seededFrac, smoothStep } from '../world/distantLandscape'
+import { clamp01, lakeTopY, smoothStep } from '../world/distantLandscape'
 import { LIGHTNING_FLASH_EVENT } from '../world/lightningSignal'
 import { skyBalloons, type Balloon } from '../world/sharedSky'
 import { worldClock } from '../world/worldClock'
+import { placeBalloon } from '../world/balloonPath'
 import { worldBaseY } from '../world/worldState'
 
 /**
@@ -44,25 +45,7 @@ export function FireBalloonLayer({ scene }: Props) {
     }
     const onFlash = () => { kickAt = worldClock.now() }
 
-    const place = (b: Balloon, now: number) => {
-      const age = now - b.born
-      const p = age / b.life
-      const s = Math.max(0.6, Math.min(1.3, height / 1080))
-      const lakeTop = lakeTopY(width, height)
-      const wind = (seededFrac(b.seed) - 0.35) * width * 0.22
-      const wander = Math.sin(age * 0.00031 + b.seed) * 7 * s + Math.sin(age * 0.00087 + b.seed * 2) * 2.5 * s
-      const kick = Math.max(0, 1 - (now - kickAt) / 2_600)
-      const sway = Math.sin(age * 0.011 + b.seed) * kick * 4 * s
-      const rise = Math.pow(clamp01(p), 0.82)
-      const fromY = b.from === 'near' ? height * 0.98 : lakeTop - 1.5 * s
-      const toY = height * (0.08 + seededFrac(b.seed + 4) * 0.1)
-      const x = b.x * width + wind * p + wander + sway
-      const y = fromY + (toY - fromY) * rise
-      const size = b.from === 'near'
-        ? s * (3.4 - 2.5 * Math.pow(clamp01(p), 0.6))
-        : s * (1.05 - 0.3 * p)
-      return { x, y, size, p, age }
-    }
+    const place = (b: Balloon, now: number) => placeBalloon(b, now, width, height, kickAt)
 
     const draw = (time: number) => {
       raf = requestSceneFrame(draw)

@@ -46,6 +46,7 @@ import { SunriseDialog, SunriseWakeActions } from './sunrise/SunriseDialog'
 import { SunriseLayer } from './sunrise/SunriseLayer'
 import { useSunriseAlarm } from './sunrise/useSunriseAlarm'
 import { realClock, worldClock } from './world/worldClock'
+import { owlPerch } from './world/distantLandscape'
 import { useShowerNote } from './ui/useShowerNote'
 import { recording, recordingSound } from './recordMode'
 import { installRecordingAudio } from './audio/recordAudio'
@@ -67,7 +68,7 @@ function isOwlEvent(kind: string) {
   return kind === 'owl' || kind === 'owl-army' || kind === 'owl-ufo'
 }
 
-type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons' | 'great-meteor' | 'fireballs'
+type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons' | 'great-meteor' | 'fireballs' | 'owl-eyes'
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
@@ -98,7 +99,17 @@ function isUntouchedOldOpening(saved: Partial<PitchPreferences>) {
 function readVisualTestMode(): VisualTestMode | null {
   if (typeof window === 'undefined') return null
   const test = new URLSearchParams(window.location.search).get('test')
-  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' || test === 'great-meteor' || test === 'fireballs' ? test : null
+  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' || test === 'great-meteor' || test === 'fireballs' || test === 'owl-eyes' ? test : null
+}
+
+type OwlEyesStim = 'balloon' | 'meteor' | 'flash' | 'idle'
+const OWL_EYES_STIMS: readonly OwlEyesStim[] = ['balloon', 'meteor', 'flash', 'idle']
+
+/** ?test=owl-eyes&stim=balloon|meteor|flash|idle holds one; otherwise they take turns. */
+function readOwlEyesStim(): OwlEyesStim | null {
+  if (typeof window === 'undefined') return null
+  const stim = new URLSearchParams(window.location.search).get('stim')
+  return OWL_EYES_STIMS.find((s) => s === stim) ?? null
 }
 
 function readLanternTestOptions() {
@@ -350,11 +361,13 @@ function App() {
   }, [testMode])
 
   useEffect(() => {
-    if (testMode !== 'fog' && testMode !== 'moon-veil' && testMode !== 'owl' && testMode !== 'owl-army' && testMode !== 'owl-ufo' && testMode !== 'aurora' && testMode !== 'supernova' && testMode !== 'train' && testMode !== 'lantern' && testMode !== 'meteor' && testMode !== 'meteor-shower' && testMode !== 'great-meteor' && testMode !== 'fireballs') return
+    if (testMode !== 'fog' && testMode !== 'moon-veil' && testMode !== 'owl' && testMode !== 'owl-army' && testMode !== 'owl-ufo' && testMode !== 'aurora' && testMode !== 'supernova' && testMode !== 'train' && testMode !== 'lantern' && testMode !== 'meteor' && testMode !== 'meteor-shower' && testMode !== 'great-meteor' && testMode !== 'fireballs' && testMode !== 'owl-eyes') return
     const interval = testMode === 'fog'
       ? 90_000
       : testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo'
         ? 18_000
+        : testMode === 'owl-eyes'
+          ? 14_000
         : testMode === 'aurora'
           ? 100_000
           : testMode === 'supernova' || testMode === 'great-meteor'
@@ -378,6 +391,30 @@ function App() {
     const timer = worldClock.setTimeout(() => setTestLanternOwlId(testEventId + 90_000), 31_000)
     return () => worldClock.clearTimeout(timer)
   }, [lanternTest.reaction, testEventId, testMode])
+
+  // ?test=owl-eyes: the owl every 14 s, with something new to look at each
+  // time: a fire balloon rising past the oak, a fireball, a lightning flash
+  // beyond the hills, or nothing (its own small owl thing).
+  const [owlEyesFixedStim] = useState(readOwlEyesStim)
+  const owlEyesStim: OwlEyesStim | null = testMode === 'owl-eyes'
+    ? owlEyesFixedStim ?? OWL_EYES_STIMS[testEventId % OWL_EYES_STIMS.length]
+    : null
+  const [owlEyesMeteorId, setOwlEyesMeteorId] = useState(0)
+  const [owlEyesFlashId, setOwlEyesFlashId] = useState(0)
+  useEffect(() => {
+    if (owlEyesStim === null) return
+    if (owlEyesStim === 'balloon') {
+      const perch = owlPerch(window.innerWidth, window.innerHeight)
+      sendUpBalloon('near', 'sent', -34_000, Math.min(0.9, perch.x / window.innerWidth + 0.1))
+      return
+    }
+    if (owlEyesStim === 'idle') return
+    const timer = worldClock.setTimeout(() => {
+      if (owlEyesStim === 'meteor') setOwlEyesMeteorId(testEventId)
+      else setOwlEyesFlashId(testEventId)
+    }, owlEyesStim === 'meteor' ? 3_400 : 2_200)
+    return () => worldClock.clearTimeout(timer)
+  }, [owlEyesStim, testEventId])
 
   const testLanternOwlId = completedLanternOwlId === testEventId + 90_000 && lanternTest.reaction === 'owl'
     ? completedLanternOwlId : null
@@ -965,7 +1002,7 @@ function App() {
       ? { moon: true, storm: true, fireflies: false }
     : testMode === 'bubbles'
       ? { moon: true, storm: false, fireflies: true }
-    : testMode === 'owl' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'night' || testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'great-meteor' || testMode === 'fireballs'
+    : testMode === 'owl' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'night' || testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'great-meteor' || testMode === 'fireballs' || testMode === 'owl-eyes'
       ? { moon: false, storm: false, fireflies: false }
       : normalDisplayLayers
   const displayScene: Scene = testMode === 'elements'
@@ -976,13 +1013,13 @@ function App() {
       ? (testSnowActive ? 'snow' : 'calm')
       : testMode === 'lantern'
         ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike' ? 'rain' : 'calm'))
-        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons' || testMode === 'great-meteor' || testMode === 'fireballs' || testMode === 'bubbles'
+        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons' || testMode === 'great-meteor' || testMode === 'fireballs' || testMode === 'bubbles' || testMode === 'owl-eyes'
           ? 'calm'
           : scene
   const testFogEvent: RareEventState | null = testMode === 'fog'
     ? { kind: 'ground-fog', id: testEventId }
     : null
-  const testOwlEvent: RareEventState | null = testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo'
+  const testOwlEvent: RareEventState | null = testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'owl-eyes'
     ? { kind: testMode === 'owl-ufo' ? 'owl-ufo' : testMode === 'owl-army' ? 'owl-army' : 'owl', id: testEventId }
     : testMode === 'lantern' && testLanternOwlId !== null
       ? { kind: 'owl', id: testLanternOwlId }
@@ -1008,7 +1045,19 @@ function App() {
         brightness: 0.95,
         fireball: true,
       }]
-    : null
+    : testMode === 'owl-eyes' && owlEyesMeteorId === testEventId
+      ? [{
+          id: testEventId,
+          shower: 'geminids',
+          startX: 30 + ((testEventId * 37) % 40),
+          startY: 8,
+          travelX: testEventId % 2 === 0 ? 18 : -18,
+          travelY: 28,
+          duration: 2_200,
+          brightness: 0.95,
+          fireball: true,
+        }]
+      : null
   const testMoonVeilEvent: AliveSkyEvent | null = testMode === 'moon-veil'
     ? { id: testEventId, kind: 'moon-veil', duration: 26_000 }
     : null
@@ -1200,7 +1249,7 @@ function App() {
           soundOn={soundOn}
           groundStrikeChance={testMode === 'lantern' && (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike') ? 0 : aliveRuntimeOn ? 0.14 : 0.42}
           forceFirstGroundStrikeAfterMs={testMode === 'lantern' && lanternTest.reaction === 'strike' ? 40_000 : testMode === 'lantern' && lanternTest.reaction === 'lightning' ? 22_000 : undefined}
-          depthRevealEventId={worldEventsActive && skyEvent?.kind === 'depth-flash' ? skyEvent.id : 0}
+          depthRevealEventId={owlEyesStim === 'flash' && owlEyesFlashId === testEventId ? testEventId : worldEventsActive && skyEvent?.kind === 'depth-flash' ? skyEvent.id : 0}
         />
         <AliveAmbience
           active={aliveRuntimeOn || testMode === 'train' || testMode === 'owl' || testMode === 'night' || testMode === 'rain' || testMode === 'heavy-rain'}

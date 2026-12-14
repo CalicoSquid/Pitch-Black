@@ -3,9 +3,11 @@ import { useEffect, useRef } from 'react'
 import { loadPitchAudioAsset, OWL_CALL_FILE } from '../audio/audioAssets'
 import { getPitchAudio, getPitchAudioTransientGeneration, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { surfaceYAt, worldBaseY } from '../world/worldState'
-import { ambientTrainSignal, publishAmbientOwlHoot } from '../world/ambientLifeSignal'
+import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
 import { worldClock } from '../world/worldClock'
 import { reflectMeteor, type MeteorOnWater } from '../world/meteorReflection'
+import { drawOwlEyes } from './owlEyes'
+import { owlReacts } from './owlMind'
 
 import { holdLandLight } from '../world/landLight'
 import { lakeTopY, owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
@@ -799,7 +801,6 @@ function drawOwl(ctx: CanvasRenderingContext2D, width: number, height: number, e
   const centerY = perch.y - owlEyeLift(perch.size) - shift * 0.8
   const spacing = Math.max(9.5, Math.min(15.5, width * 0.0105))
   const eyeRadiusX = Math.max(1.8, Math.min(2.8, width * 0.0020))
-  const eyeRadiusY = eyeRadiusX * 0.67
 
   // Two slightly imperfect blinks. The tiny left/right offset prevents them
   // from reading like synchronized UI indicators.
@@ -812,41 +813,16 @@ function drawOwl(ctx: CanvasRenderingContext2D, width: number, height: number, e
   const breath = 0.91 + Math.sin(elapsed * 0.0021 + id * 0.37) * 0.09
   const alpha = presence * breath
 
-  // If a train is passing, the owl's gaze follows its headlamp.
-  const train = ambientTrainSignal
-  const trainLook = train.active ? Math.max(-1, Math.min(1, (train.x - centerX) / (width * 0.3))) * train.alpha : 0
-
-  const drawEye = (x: number, openness: number, bias: number) => {
-    const yRadius = eyeRadiusY * openness
-    if (yRadius < 0.06) return
-    x += trainLook * 1.1
-
-    const glowRadius = 5.2 + eyeRadiusX * 1.6
-    const glow = ctx.createRadialGradient(x, centerY, 0, x, centerY, glowRadius)
-    glow.addColorStop(0, `rgba(232,190,92,${0.17 * alpha * openness})`)
-    glow.addColorStop(0.38, `rgba(197,146,63,${0.075 * alpha * openness})`)
-    glow.addColorStop(1, 'rgba(166,119,51,0)')
-    ctx.fillStyle = glow
-    ctx.beginPath()
-    ctx.arc(x, centerY, glowRadius, 0, Math.PI * 2)
-    ctx.fill()
-
-    ctx.beginPath()
-    ctx.ellipse(x, centerY, eyeRadiusX * (1 + bias), yRadius, 0, 0, Math.PI * 2)
-    ctx.fillStyle = `rgba(224,177,78,${0.78 * alpha})`
-    ctx.fill()
-
-    ctx.beginPath()
-    ctx.ellipse(x + eyeRadiusX * (0.12 + trainLook * 0.42), centerY - yRadius * 0.10, eyeRadiusX * 0.34, Math.max(0.12, yRadius * 0.42), 0, 0, Math.PI * 2)
-    ctx.fillStyle = `rgba(255,226,143,${0.52 * alpha * openness})`
-    ctx.fill()
-  }
-
-  ctx.save()
-  ctx.globalCompositeOperation = 'screen'
-  drawEye(centerX - spacing * 0.5 + shift * 0.55, leftOpen, -0.035)
-  drawEye(centerX + spacing * 0.5 + shift * 0.72, rightOpen, 0.025)
-  ctx.restore()
+  // The owl watches whatever is happening (the train, a balloon, a meteor,
+  // the walker) and startles at lightning; see owlMind.
+  drawOwlEyes(ctx, owlReacts({
+    key: `owl-${id}`,
+    id,
+    elapsed,
+    width,
+    height,
+    eyes: { x: centerX + shift * 0.63, y: centerY, spacing, rx: eyeRadiusX, alpha, openLeft: leftOpen, openRight: rightOpen },
+  }))
 }
 
 
@@ -871,8 +847,6 @@ function drawOwlArmy(ctx: CanvasRenderingContext2D, width: number, height: numbe
 
   // Ten pairs = twenty eyes total. They arrive together, hold their gaze and
   // disappear together; no chorus, no individual animation and no second joke.
-  ctx.save()
-  ctx.globalCompositeOperation = 'screen'
   for (let i = 0; i < 10; i++) {
     const lane = i / 9
     const jitter = (seededFrac(id * 41.7 + i * 13.9 + 2.4) - 0.5) * 0.055
@@ -885,35 +859,9 @@ function drawOwlArmy(ctx: CanvasRenderingContext2D, width: number, height: numbe
     const scale = 0.66 + seededFrac(id * 29.4 + i * 7.7 + 6.1) * 0.48
     const spacing = Math.max(7.2, Math.min(13.8, width * 0.0088)) * scale
     const eyeRx = Math.max(1.45, Math.min(2.45, width * 0.00175)) * scale
-    const eyeRy = eyeRx * 0.66
     const pairAlpha = presence * (0.72 + seededFrac(id * 71.3 + i * 5.1) * 0.22)
-
-    const drawEye = (eyeX: number, bias: number) => {
-      const glowRadius = 4.4 + eyeRx * 1.55
-      const glow = ctx.createRadialGradient(eyeX, y, 0, eyeX, y, glowRadius)
-      glow.addColorStop(0, `rgba(232,190,92,${0.15 * pairAlpha})`)
-      glow.addColorStop(0.38, `rgba(197,146,63,${0.065 * pairAlpha})`)
-      glow.addColorStop(1, 'rgba(166,119,51,0)')
-      ctx.fillStyle = glow
-      ctx.beginPath()
-      ctx.arc(eyeX, y, glowRadius, 0, Math.PI * 2)
-      ctx.fill()
-
-      ctx.beginPath()
-      ctx.ellipse(eyeX, y, eyeRx * (1 + bias), eyeRy, 0, 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(224,177,78,${0.79 * pairAlpha})`
-      ctx.fill()
-
-      ctx.beginPath()
-      ctx.ellipse(eyeX + eyeRx * 0.10, y - eyeRy * 0.08, eyeRx * 0.32, Math.max(0.11, eyeRy * 0.40), 0, 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(255,226,143,${0.48 * pairAlpha})`
-      ctx.fill()
-    }
-
-    drawEye(x - spacing * 0.5, -0.025)
-    drawEye(x + spacing * 0.5, 0.018)
+    drawOwlEyes(ctx, { x, y, spacing, rx: eyeRx, alpha: pairAlpha, openLeft: 1, openRight: 1 })
   }
-  ctx.restore()
 }
 
 
@@ -990,7 +938,6 @@ function drawOwlUfo(ctx: CanvasRenderingContext2D, width: number, height: number
     const perspectiveScale = 1 - lift * 0.44
     const spacing = Math.max(9.5, Math.min(15.5, width * 0.0105)) * perspectiveScale
     const eyeRadiusX = Math.max(1.8, Math.min(2.8, width * 0.0020)) * perspectiveScale
-    const eyeRadiusY = eyeRadiusX * 0.67
     const firstLeft = owlBlinkOpen(elapsed, 2_920, 175)
     const firstRight = owlBlinkOpen(elapsed, 2_965, 168)
     const secondLeft = owlBlinkOpen(elapsed, 4_410, 190)
@@ -999,36 +946,19 @@ function drawOwlUfo(ctx: CanvasRenderingContext2D, width: number, height: number
     const rightOpen = Math.max(0.025, firstRight * secondRight)
     const breath = 0.91 + Math.sin(elapsed * 0.0021 + id * 0.37) * 0.09
     const alpha = owlPresence * breath
-
-    const drawEye = (x: number, openness: number, bias: number) => {
-      const yRadius = eyeRadiusY * openness
-      if (yRadius < 0.06) return
-      const glowRadius = 5.2 + eyeRadiusX * 1.6
-      const glow = ctx.createRadialGradient(x, owlY, 0, x, owlY, glowRadius)
-      glow.addColorStop(0, `rgba(232,190,92,${0.17 * alpha * openness})`)
-      glow.addColorStop(0.38, `rgba(197,146,63,${0.075 * alpha * openness})`)
-      glow.addColorStop(1, 'rgba(166,119,51,0)')
-      ctx.fillStyle = glow
-      ctx.beginPath()
-      ctx.arc(x, owlY, glowRadius, 0, Math.PI * 2)
-      ctx.fill()
-
-      ctx.beginPath()
-      ctx.ellipse(x, owlY, eyeRadiusX * (1 + bias), yRadius, 0, 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(224,177,78,${0.78 * alpha})`
-      ctx.fill()
-
-      ctx.beginPath()
-      ctx.ellipse(x + eyeRadiusX * 0.12, owlY - yRadius * 0.10, eyeRadiusX * 0.34, Math.max(0.12, yRadius * 0.42), 0, 0, Math.PI * 2)
-      ctx.fillStyle = `rgba(255,226,143,${0.52 * alpha * openness})`
-      ctx.fill()
-    }
-
-    ctx.save()
-    ctx.globalCompositeOperation = 'screen'
-    drawEye(owlX - spacing * 0.5, leftOpen, -0.035)
-    drawEye(owlX + spacing * 0.5, rightOpen, 0.025)
-    ctx.restore()
+    // Once the craft is in sight the owl cannot look at anything else, and
+    // in the beam its eyes go wide.
+    const eyes = owlReacts({
+      key: `owl-ufo-${id}`,
+      id,
+      elapsed,
+      width,
+      height,
+      eyes: { x: owlX, y: owlY, spacing, rx: eyeRadiusX, alpha, openLeft: leftOpen, openRight: rightOpen },
+      focus: saucerAlpha > 0.25 ? { x: saucerX, y: saucerY } : null,
+    })
+    const alarm = Math.max(eyes.wide ?? 0, beamStrength)
+    drawOwlEyes(ctx, { ...eyes, wide: alarm, pupil: 0.2 + alarm * 0.8 })
   }
 
   if (saucerAlpha > 0.001) {
