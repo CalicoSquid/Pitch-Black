@@ -10,7 +10,7 @@ import { AliveNightSky } from './alive/AliveNightSky'
 import { AliveAmbience } from './alive/AliveAmbience'
 import { AmbientLifeLayer } from './alive/AmbientLifeLayer'
 import { useAliveWorld } from './alive/useAliveWorld'
-import type { AlivePhase, AliveSkyEvent, AmbientLifeEvent } from './alive/useAliveWorld'
+import type { AlivePhase, AliveSkyEvent, AmbientLifeEvent, ShowerMeteorOnScreen } from './alive/useAliveWorld'
 import type { LayerKey, LayerState, Scene } from './types'
 import { applyEntryMode, preferencesForEntryPersistence, readEntryMode, type PitchPreferences } from './entryIntent'
 import {
@@ -66,7 +66,7 @@ function isOwlEvent(kind: string) {
   return kind === 'owl' || kind === 'owl-army' || kind === 'owl-ufo'
 }
 
-type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons'
+type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons' | 'great-meteor' | 'fireballs'
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
@@ -97,7 +97,7 @@ function isUntouchedOldOpening(saved: Partial<PitchPreferences>) {
 function readVisualTestMode(): VisualTestMode | null {
   if (typeof window === 'undefined') return null
   const test = new URLSearchParams(window.location.search).get('test')
-  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' ? test : null
+  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' || test === 'great-meteor' || test === 'fireballs' ? test : null
 }
 
 function readLanternTestOptions() {
@@ -342,15 +342,17 @@ function App() {
   }, [testMode])
 
   useEffect(() => {
-    if (testMode !== 'fog' && testMode !== 'moon-veil' && testMode !== 'owl' && testMode !== 'owl-army' && testMode !== 'owl-ufo' && testMode !== 'aurora' && testMode !== 'supernova' && testMode !== 'train' && testMode !== 'lantern' && testMode !== 'meteor' && testMode !== 'meteor-shower') return
+    if (testMode !== 'fog' && testMode !== 'moon-veil' && testMode !== 'owl' && testMode !== 'owl-army' && testMode !== 'owl-ufo' && testMode !== 'aurora' && testMode !== 'supernova' && testMode !== 'train' && testMode !== 'lantern' && testMode !== 'meteor' && testMode !== 'meteor-shower' && testMode !== 'great-meteor' && testMode !== 'fireballs') return
     const interval = testMode === 'fog'
       ? 90_000
       : testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo'
         ? 18_000
         : testMode === 'aurora'
           ? 100_000
-          : testMode === 'supernova'
+          : testMode === 'supernova' || testMode === 'great-meteor'
             ? 14_000
+          : testMode === 'fireballs'
+            ? 5_000
           : testMode === 'meteor' || testMode === 'meteor-shower'
             ? 11_000
           : testMode === 'train'
@@ -885,7 +887,7 @@ function App() {
       ? { moon: true, storm: true, fireflies: false }
     : testMode === 'bubbles'
       ? { moon: true, storm: false, fireflies: true }
-    : testMode === 'owl' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'night' || testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'meteor' || testMode === 'meteor-shower'
+    : testMode === 'owl' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'night' || testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'great-meteor' || testMode === 'fireballs'
       ? { moon: false, storm: false, fireflies: false }
       : normalDisplayLayers
   const displayScene: Scene = testMode === 'elements'
@@ -896,7 +898,7 @@ function App() {
       ? (testSnowActive ? 'snow' : 'calm')
       : testMode === 'lantern'
         ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike' ? 'rain' : 'calm'))
-        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons'
+        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons' || testMode === 'great-meteor' || testMode === 'fireballs'
           ? 'calm'
           : scene
   const testFogEvent: RareEventState | null = testMode === 'fog'
@@ -912,6 +914,22 @@ function App() {
     : null
   const testSupernovaEvent: RareEventState | null = testMode === 'supernova'
     ? { kind: 'supernova', id: testEventId }
+    : testMode === 'great-meteor'
+      ? { kind: 'great-meteor', id: testEventId }
+      : null
+  // ?test=fireballs: one shower fireball every few seconds, somewhere new.
+  const testFireballs: ShowerMeteorOnScreen[] | null = testMode === 'fireballs'
+    ? [{
+        id: testEventId,
+        shower: 'geminids',
+        startX: 14 + ((testEventId * 37) % 60),
+        startY: 6 + ((testEventId * 13) % 18),
+        travelX: testEventId % 2 === 0 ? 16 : -16,
+        travelY: 30,
+        duration: 1_900,
+        brightness: 0.95,
+        fireball: true,
+      }]
     : null
   const testMoonVeilEvent: AliveSkyEvent | null = testMode === 'moon-veil'
     ? { id: testEventId, kind: 'moon-veil', duration: 26_000 }
@@ -1089,7 +1107,7 @@ function App() {
           abundance={worldEventsActive && eventFireflies ? fireflyMultiplier : 1}
         />
         <AliveSkyEvents event={testMeteorEvent ?? testMoonVeilEvent ?? (worldEventsActive ? skyEvent : null)} />
-        <ShowerMeteors meteors={worldEventsActive ? showerMeteors : []} />
+        <ShowerMeteors meteors={testFireballs ?? (worldEventsActive ? showerMeteors : [])} />
         <StormLayer
           active={displayLayers.storm}
           scene={displayScene}

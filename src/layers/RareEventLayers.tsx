@@ -5,6 +5,7 @@ import { getPitchAudio, getPitchAudioTransientGeneration, getPitchAudioTransient
 import { surfaceYAt, worldBaseY } from '../world/worldState'
 import { ambientTrainSignal, publishAmbientOwlHoot } from '../world/ambientLifeSignal'
 import { worldClock } from '../world/worldClock'
+import { reflectMeteor, type MeteorOnWater } from '../world/meteorReflection'
 
 import { holdLandLight } from '../world/landLight'
 import { lakeTopY, owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
@@ -361,6 +362,25 @@ function meteorRenderedPointAt(width: number, height: number, sampleTime: number
     x: point.x + offset.x,
     y: point.y + offset.y,
   }
+}
+
+const GREAT_METEOR_START_MS = 1_250
+const GREAT_METEOR_RGB = [255, 236, 204] as const
+
+/**
+ * Where the great meteor is on screen, for the lake to mirror: the head while
+ * it flies, then the brightest part of the body as the trail fades.
+ */
+function greatMeteorOnWater(width: number, height: number, elapsed: number): MeteorOnWater | null {
+  const t = elapsed - GREAT_METEOR_START_MS
+  if (t < 0 || t > GREAT_METEOR_FLIGHT_MS + 1_600) return null
+  const headTime = Math.min(t, GREAT_METEOR_FLIGHT_MS)
+  const head = meteorRenderedPointAt(width, height, headTime, t - headTime)
+  const tailTime = Math.max(0, headTime - 900)
+  const tail = meteorRenderedPointAt(width, height, tailTime, t - tailTime)
+  const fadeIn = clamp01(t / 260)
+  const afterglow = t <= GREAT_METEOR_FLIGHT_MS ? 1 : 1 - clamp01((t - GREAT_METEOR_FLIGHT_MS) / 1_600)
+  return { x: head.x, y: head.y, tailX: tail.x, tailY: tail.y, alpha: fadeIn * afterglow, rgb: GREAT_METEOR_RGB }
 }
 
 function drawGreatMeteor(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number) {
@@ -1256,6 +1276,7 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
     let currentId = -1
     let currentKind: RareEventKind | null = null
     let startedAt = 0
+    let greatMeteorAnchor: { id: number; elapsed: number; at: number } | null = null
     let completed = false
     let lastRenderedAt = 0
     let boomTimer: number | null = null
@@ -1362,7 +1383,22 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
         if (!auroraField) auroraField = createAuroraField(width, height)
         drawAurora(ctx, auroraField, width, height, elapsed)
       }
-      if (currentKind === 'great-meteor') drawGreatMeteor(ctx, width, height, elapsed)
+      if (currentKind === 'great-meteor') {
+        drawGreatMeteor(ctx, width, height, elapsed)
+        // The lake mirrors it (drawn by the land layer). Each frame re-anchors
+        // where the meteor is on the world clock: a start time taken once can
+        // be off by a second when the first frames land during page boot.
+        const anchorNow = worldClock.now()
+        if (!greatMeteorAnchor || greatMeteorAnchor.id !== currentId) {
+          const anchor = { id: currentId, elapsed, at: anchorNow }
+          greatMeteorAnchor = anchor
+          reflectMeteor(`great-meteor-${currentId}-${eventRef.current?.replay ?? 0}`, anchorNow - elapsed + GREAT_METEOR_START_MS + GREAT_METEOR_FLIGHT_MS + 4_000, (now) => (
+            greatMeteorOnWater(window.innerWidth, window.innerHeight, anchor.elapsed + (now - anchor.at))
+          ))
+        }
+        greatMeteorAnchor.elapsed = elapsed
+        greatMeteorAnchor.at = anchorNow
+      }
       if (currentKind === 'supernova') drawSupernova(ctx, width, height, elapsed, currentId)
       if (currentKind === 'distant-storm') drawDistantStorm(ctx, width, height, elapsed, currentId)
       if (currentKind === 'impossible-star') drawImpossibleStar(ctx, width, height, elapsed)

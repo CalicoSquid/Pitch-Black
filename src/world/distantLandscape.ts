@@ -216,6 +216,13 @@ export function distantRidgeY(x: number, width: number, height: number, layer: L
   return g.top[layer][Math.max(0, Math.min(g.top[layer].length - 1, Math.round(x)))]
 }
 
+/** The highest land edge at x: what hides the sky behind it. */
+export function skylineY(x: number, width: number, height: number) {
+  const g = geometryFor(width, height)
+  const i = Math.max(0, Math.min(g.top.far.length - 1, Math.round(x)))
+  return Math.min(g.top.far[i], g.top.mid[i], g.top.near[i], g.lakeTop)
+}
+
 /** The lake's surface: level, at the foot of the near shore. */
 export function lakeTopY(width: number, height: number) {
   return geometryFor(width, height).lakeTop

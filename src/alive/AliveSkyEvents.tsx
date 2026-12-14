@@ -2,6 +2,8 @@ import { useEffect, useRef, type CSSProperties } from 'react'
 import type { AliveSkyEvent, ShowerMeteorOnScreen } from './useAliveWorld'
 import { SHOWER_BY_ID } from '../world/meteorShowers'
 import { surfaceYAt } from '../world/worldState'
+import { cssBezier, reflectMeteor } from '../world/meteorReflection'
+import { worldClock } from '../world/worldClock'
 
 type AliveSkyEventsProps = {
   event: AliveSkyEvent | null
@@ -230,7 +232,51 @@ export function AliveSkyEvents({ event }: AliveSkyEventsProps) {
  * they can overlap: each one streams away from the shower's radiant and is
  * gone in a second or two. Hidden below the land and water, like every meteor.
  */
+// Matches .alive-shower-meteor: cubic-bezier(.3,.55,.55,1), applied to the
+// whole move and to each stretch of the opacity keyframes (0, 10%, 70%, 100%).
+const showerEase = cssBezier(0.3, 0.55, 0.55, 1)
+
+function showerOpacityAt(p: number, peak: number) {
+  if (p <= 0.1) return peak * showerEase(p / 0.1)
+  if (p <= 0.7) return peak
+  return peak * (1 - showerEase((p - 0.7) / 0.3))
+}
+
+/** Fireballs are bright enough to show in the lake; the rest are not. */
+function useFireballsOnWater(meteors: ShowerMeteorOnScreen[]) {
+  useEffect(() => {
+    const now = worldClock.now()
+    for (const meteor of meteors) {
+      if (!meteor.fireball) continue
+      const key = `shower-${meteor.id}:${meteor.replay ?? 0}`
+      const rgb = SHOWER_BY_ID[meteor.shower].tint
+      const tail = 40 + Math.hypot(meteor.travelX, meteor.travelY) * 2.2
+      reflectMeteor(key, now + meteor.duration + 100, (at) => {
+        const p = (at - now) / meteor.duration
+        if (p < 0 || p > 1) return null
+        const width = window.innerWidth
+        const height = window.innerHeight
+        const move = showerEase(p)
+        const x = (meteor.startX + meteor.travelX * move) / 100 * width
+        const y = (meteor.startY + meteor.travelY * move) / 100 * height
+        const dx = meteor.travelX / 100 * width
+        const dy = meteor.travelY / 100 * height
+        const length = Math.max(1, Math.hypot(dx, dy))
+        return {
+          x,
+          y,
+          tailX: x - dx / length * tail,
+          tailY: y - dy / length * tail,
+          alpha: showerOpacityAt(p, meteor.brightness),
+          rgb,
+        }
+      })
+    }
+  }, [meteors])
+}
+
 export function ShowerMeteors({ meteors }: { meteors: ShowerMeteorOnScreen[] }) {
+  useFireballsOnWater(meteors)
   if (meteors.length === 0) return null
   return (
     <div className="alive-meteor-sky-clip" style={{ clipPath: liveSkyClipPath() }} aria-hidden="true">

@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react'
 import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../rendering/canvasBudget'
-import { drawDistantDepth, drawLandSilhouette, lakeTopY, fbm2D, seededFrac, clamp01, smoothStep } from '../world/distantLandscape'
+import { drawDistantDepth, drawLandSilhouette, lakeTopY, skylineY, fbm2D, seededFrac, clamp01, smoothStep } from '../world/distantLandscape'
 import { lakeSignal, landLightAt } from '../world/landLight'
 import { pitchWorld, worldBaseY } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
 import { cabinLightsAt, drawCabinLights, drawShoreTrain, shoreLifeActive } from '../world/shoreLife'
 import { useMoon } from '../ui/useMoon'
+import { meteorsOnWater, type MeteorOnWater } from '../world/meteorReflection'
 import type { Scene } from '../types'
 
 /**
@@ -137,6 +138,100 @@ function drawMoonPath(ctx: CanvasRenderingContext2D, width: number, height: numb
     }
   }
 
+  ctx.restore()
+}
+
+/**
+ * A big meteor in the lake: the sky's height is squashed into the water's
+ * depth and flipped, so a falling meteor's reflection climbs toward the far
+ * shore and is gone as the meteor drops behind the land. Open water breaks the
+ * streak into wobbling horizontal glints (rain scatters them wider); ice holds
+ * a dimmer, cleaner line.
+ */
+function drawMeteorsOnWater(ctx: CanvasRenderingContext2D, width: number, height: number, meteors: MeteorOnWater[], water: Water, now: number) {
+  if (meteors.length === 0) return
+  const top = lakeSurfaceY(width, height)
+  const depth = worldBaseY(height) - top
+  if (depth < 8 || top <= 0) return
+  const seconds = now / 1000
+  const frozen = water.ice > 0.5
+  const chop = water.chop * (1 - water.ice)
+  const mirrorY = (y: number) => top + ((top - y) / top) * depth * 0.96
+
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.lineCap = 'round'
+  for (const meteor of meteors) {
+    const [r, g, b] = meteor.rgb
+    // Only what is still in open sky has a reflection: the parts behind the
+    // mountains (or below the far shore) are hidden on the water too.
+    const hx = meteor.x
+    const hy = meteor.y
+    const tx = meteor.tailX
+    const ty = meteor.tailY
+    const inSky = (x: number, y: number) => y >= 0 && y < skylineY(x, width, height) - 0.5
+    const headInSky = inSky(hx, hy)
+    const mhy = mirrorY(Math.min(hy, top - 1))
+    const mty = mirrorY(Math.min(ty, top - 1))
+    const strength = meteor.alpha * (frozen ? 0.32 : 0.6)
+
+    // The streak: one soft line, tail to head, broken by gaps that drift with
+    // the water (ice keeps it whole and still).
+    const line = ctx.createLinearGradient(tx, mty, hx, mhy)
+    line.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`)
+    line.addColorStop(0.7, `rgba(${r}, ${g}, ${b}, ${(strength * 0.35).toFixed(4)})`)
+    line.addColorStop(1, `rgba(${r}, ${g}, ${b}, ${(strength * 0.8).toFixed(4)})`)
+    ctx.strokeStyle = line
+    ctx.lineWidth = frozen ? 0.7 : 1 + chop * 0.6
+    if (!frozen) {
+      ctx.setLineDash([9 - chop * 4, 2.5 + chop * 3])
+      ctx.lineDashOffset = -seconds * (14 + chop * 30)
+    }
+    ctx.beginPath()
+    let drawn = false
+    let open = false
+    const samples = 28
+    for (let i = 0; i <= samples; i += 1) {
+      const f = i / samples // 0 at the tail, 1 at the head
+      const x = tx + (hx - tx) * f
+      const y = ty + (hy - ty) * f
+      if (!inSky(x, y)) { open = false; continue }
+      const my = mirrorY(y)
+      if (open) ctx.lineTo(x, my)
+      else ctx.moveTo(x, my)
+      open = true
+      drawn = true
+    }
+    if (drawn) ctx.stroke()
+    ctx.setLineDash([])
+    if (!headInSky) continue
+
+    // Under the head, a short shimmering column: the bright point smeared
+    // toward us by the ripples, as the moon's path is.
+    const rows = frozen ? 1 : 4
+    for (let row = 0; row < rows; row += 1) {
+      const y = mhy + row * (1.6 + chop)
+      if (y > top + depth) break
+      const fade = 1 - row / (rows + 0.5)
+      const wobble = frozen ? 0 : Math.sin(seconds * 7.3 + row * 2.1 + meteor.x * 0.02) * (0.8 + chop * 2.5)
+      const half = (2.4 + row * 1.1 + chop * 3) * (frozen ? 0.8 : 1)
+      const a = strength * fade * (0.75 + 0.25 * Math.sin(seconds * 11 + row * 1.7))
+      const glint = ctx.createLinearGradient(hx + wobble - half, 0, hx + wobble + half, 0)
+      glint.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`)
+      glint.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${a.toFixed(4)})`)
+      glint.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
+      ctx.fillStyle = glint
+      ctx.fillRect(hx + wobble - half, y - 0.4, half * 2, 0.9)
+    }
+
+    // A faint bloom where the head meets the water.
+    const radius = 6 + chop * 4
+    const glow = ctx.createRadialGradient(hx, mhy, 0, hx, mhy, radius)
+    glow.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${(strength * 0.22).toFixed(4)})`)
+    glow.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`)
+    ctx.fillStyle = glow
+    ctx.fillRect(hx - radius, mhy - radius * 0.45, radius * 2, radius * 0.9)
+  }
   ctx.restore()
 }
 
@@ -353,6 +448,7 @@ export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = fal
     let snow = meanSnow()
     let drawnSize = ''
     let wasLit = false
+    let hadMeteors = false
     let last = Number.NEGATIVE_INFINITY
     let lastRead = Number.NEGATIVE_INFINITY
     let fire: FireSpot[] = []
@@ -378,7 +474,11 @@ export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = fal
       // Flashes are brief: while the land is lit, draw every frame.
       const cabinEvery = cabinTestRef.current ? CABIN_TEST_EVERY : undefined
       const shore = shoreLifeActive(now, cabinEvery)
-      if (time - last < (shore ? SHORE_FRAME_MS : FRAME_MS) && lit.level < 0.001 && !wasLit) return
+      // A meteor on the water moves fast: full frame rate while one is there.
+      const meteors = meteorsOnWater(now)
+      const meteorsNow = meteors.length > 0
+      if (time - last < (shore ? SHORE_FRAME_MS : FRAME_MS) && lit.level < 0.001 && !wasLit && !meteorsNow && !hadMeteors) return
+      hadMeteors = meteorsNow
       const dt = Math.min(500, Math.max(0, time - last))
       last = time
       const seconds = dt / 1000
@@ -434,6 +534,7 @@ export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = fal
       drawMoonPath(lctx, width, height, moonOnWater, water)
       drawRipples(lctx, width, height, moonOnWater, ripples, now)
       drawFireOnWater(lctx, width, height, fire, water.ice, now)
+      drawMeteorsOnWater(lctx, width, height, meteors, water, now)
       if (shore) {
         const cabin = cabinLightsAt(now, cabinEvery)
         if (cabin) drawCabinLights(lctx, width, height, cabin, water.chop, water.ice, now)
