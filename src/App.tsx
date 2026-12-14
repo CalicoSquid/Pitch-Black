@@ -892,13 +892,13 @@ function App() {
       : normalDisplayLayers
   const displayScene: Scene = testMode === 'elements'
     ? elementsScene
-    : testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'lotus' || testMode === 'bubbles' || testMode === 'storm'
+    : testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'lotus' || testMode === 'storm'
     ? 'rain'
     : testMode === 'snow-fade'
       ? (testSnowActive ? 'snow' : 'calm')
       : testMode === 'lantern'
         ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike' ? 'rain' : 'calm'))
-        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons' || testMode === 'great-meteor' || testMode === 'fireballs'
+        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons' || testMode === 'great-meteor' || testMode === 'fireballs' || testMode === 'bubbles'
           ? 'calm'
           : scene
   const testFogEvent: RareEventState | null = testMode === 'fog'

@@ -6,16 +6,13 @@ import { getPitchAudio, getPitchAudioTransientOutput } from '../audio/pitchAudio
 import { fireflySignal } from '../world/fireflySignal'
 import { LIGHTNING_FLASH_EVENT, lightningGroundStrikeSignal } from '../world/lightningSignal'
 import {
-  groundSurfaceYAtIndex,
   pitchWorld,
-  standingWaterSurfaceY,
   stormSignal,
   worldBaseY,
-  worldIndexAt,
 } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
 import { lakeTopY } from '../world/distantLandscape'
-import { lakeSignal } from '../world/landLight'
+import { lakeSignal, landLightAt } from '../world/landLight'
 
 type WaterLifeTestMode = 'lotus' | 'bubbles' | null
 
@@ -37,8 +34,25 @@ type Bubble = {
   life: number
   phase: number
   trappedFirefly: boolean
+  /** Swells toward this radius as it rises toward the viewer. */
+  grow?: number
 }
 
+/**
+ * Something breathes under the lake: a tiny dome swells on the surface, pops,
+ * and leaves a flat ring that spreads and fades.
+ */
+type Pop = {
+  x: number
+  y: number
+  /** Smaller and flatter the further out on the lake. */
+  scale: number
+  at: number
+  size: number
+}
+
+const POP_DOME_MS = 340
+const POP_RING_MS = 1_500
 const TAU = Math.PI * 2
 
 function clamp01(value: number) {
@@ -50,7 +64,7 @@ function smoothstep(value: number) {
   return t * t * (3 - 2 * t)
 }
 
-function playWaterGurgle() {
+function playWaterGurgle(level = 1) {
   const audioCtx = getPitchAudio()
   if (!audioCtx || audioCtx.state !== 'running') return
 
@@ -82,8 +96,8 @@ function playWaterGurgle() {
   filter.Q.value = 0.55
 
   master.gain.setValueAtTime(0.0001, now)
-  master.gain.exponentialRampToValueAtTime(0.018, now + 0.07)
-  master.gain.setValueAtTime(0.014, now + 0.32)
+  master.gain.exponentialRampToValueAtTime(0.018 * level, now + 0.07)
+  master.gain.setValueAtTime(0.014 * level, now + 0.32)
   master.gain.exponentialRampToValueAtTime(0.0001, now + duration)
 
   low.type = 'sine'
@@ -127,7 +141,7 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
   // not draw a second synthetic surface above the world. Seed a modest amount
   // of real water for the duration of the test, then restore the user's state.
   useEffect(() => {
-    if (testMode !== 'lotus' && testMode !== 'bubbles') return
+    if (testMode !== 'lotus') return
     const previousWaterLevel = pitchWorld.waterLevel
     const previousWetness = pitchWorld.wetness
     pitchWorld.waterLevel = Math.max(pitchWorld.waterLevel, 0.16)
@@ -154,12 +168,14 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
     let previousHadBubbles = false
     let lotusId = 1
     let nextLotusAt = worldClock.now() + 45_000 + Math.random() * 75_000
-    let nextBubbleAt = worldClock.now() + 7 * 60_000 + Math.random() * 8 * 60_000
+    let nextBreathAt = worldClock.now() + 8 * 60_000 + Math.random() * 12 * 60_000
     let rainBeganAt = 0
     let lastLightningVersion = lightningGroundStrikeSignal.version
     let testCycleAt = 0
     const lotuses: Lotus[] = []
     const bubbles: Bubble[] = []
+    const pops: Pop[] = []
+    const gurgles: Array<{ at: number; level: number }> = []
 
     const resize = () => {
       const previousWidth = width
@@ -167,38 +183,6 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
       for (const lotus of lotuses) lotus.x *= width / Math.max(1, previousWidth)
       height = window.innerHeight
       surface.resize(width, height)
-    }
-
-    const currentWaterY = () => standingWaterSurfaceY(height)
-
-    const waterDepthAt = (x: number, waterY: number) => {
-      if (!Number.isFinite(waterY)) return 0
-      const idx = worldIndexAt(x, width)
-      return groundSurfaceYAtIndex(idx, height) - waterY
-    }
-
-    const findWaterX = (waterY: number, preferred?: number) => {
-      let bestX = -1
-      let bestScore = Number.NEGATIVE_INFINITY
-      const samples = preferred === undefined ? 18 : 64
-      for (let i = 0; i < samples; i++) {
-        const x = preferred !== undefined
-          ? (i === 0 ? Math.max(width * 0.08, Math.min(width * 0.92, preferred)) : width * (0.08 + (i - 1) / (samples - 2) * 0.84))
-          : width * (0.08 + Math.random() * 0.84)
-        const idx = worldIndexAt(x, width)
-        if ((pitchWorld.ice[idx] || 0) > 0.34) continue
-        const depth = waterDepthAt(x, waterY)
-        if (depth <= 5) continue
-        if (preferred !== undefined && lotuses.some(lotus => Math.abs(lotus.x - x) < Math.max(44, width * 0.075))) continue
-        // Favor the intended spacing once the water is deep enough; repeatedly
-        // selecting the deepest sample packs neighboring flowers into one spot.
-        const score = preferred === undefined ? depth : Math.min(depth, 12) * 0.2 - Math.abs(x - preferred)
-        if (score > bestScore) {
-          bestScore = score
-          bestX = x
-        }
-      }
-      return bestX
     }
 
     // Lotuses live on the lake: a little cluster floating somewhere across it,
@@ -234,26 +218,103 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
     }
 
 
-    const spawnBubbleBath = (now: number, waterY: number) => {
-      const originX = findWaterX(waterY)
-      if (originX < 0) return
-      const count = testRef.current === 'bubbles' ? 8 : 4 + Math.floor(Math.random() * 5)
-      for (let i = 0; i < count; i++) {
-        const bubble: Bubble = {
-          x: originX + (Math.random() - 0.5) * 34,
-          y: waterY - 1,
-          vx: (Math.random() - 0.5) * 8,
-          vy: -(8 + Math.random() * 13),
-          radius: 2.8 + Math.random() * 7.4,
-          born: now + i * (150 + Math.random() * 220),
-          life: 10_000 + Math.random() * 9_000,
+    // A breath under the lake: a few bursts of little bubbles at one spot.
+    // Now and then one bubble lifts off the water and floats away.
+    const spawnBreath = (now: number) => {
+      if (lakeSignal.ice > 0.3) return
+      const lakeTop = lakeTopY(width, height)
+      const depth = worldBaseY(height) - lakeTop
+      if (depth < 8) return
+      const test = testRef.current === 'bubbles'
+      const v = 0.25 + Math.random() * 0.65
+      const x = width * (0.12 + Math.random() * 0.76)
+      const y = lakeTop + v * depth
+      const scale = 0.45 + v * 0.65
+      const bursts = 3 + Math.floor(Math.random() * 3)
+      let t = now + 400
+      for (let b = 0; b < bursts; b++) {
+        const count = 2 + Math.floor(Math.random() * 4)
+        for (let i = 0; i < count; i++) {
+          pops.push({
+            x: x + (Math.random() - 0.5) * 16 * scale,
+            y: y + (Math.random() - 0.5) * 1.4 * scale,
+            scale,
+            at: t + i * (90 + Math.random() * 160),
+            size: (1.4 + Math.random() * 2) * scale,
+          })
+        }
+        if (b === 0) gurgles.push({ at: t, level: 0.5 })
+        else if (b === bursts - 1 && Math.random() < 0.5) gurgles.push({ at: t, level: 0.32 })
+        t += 1_600 + Math.random() * 2_600
+      }
+      if (test || Math.random() < 0.35) {
+        bubbles.push({
+          x,
+          y: y - 1,
+          vx: (Math.random() - 0.5) * 5,
+          vy: -(6 + Math.random() * 7),
+          // Leaves the far water small, then swells to full size as it
+          // floats up toward us (the size the old puddle bubbles had).
+          radius: 1.6 * scale,
+          grow: 3 + Math.random() * 5,
+          born: t,
+          life: 11_000 + Math.random() * 7_000,
           phase: Math.random() * TAU,
           trappedFirefly: false,
-        }
-        bubbles.push(bubble)
+        })
       }
-      if (soundRef.current) playWaterGurgle()
-      nextBubbleAt = now + 11 * 60_000 + Math.random() * 17 * 60_000
+      nextBreathAt = now + 25 * 60_000 + Math.random() * 25 * 60_000
+    }
+
+    const playDueGurgles = (now: number) => {
+      for (let i = gurgles.length - 1; i >= 0; i--) {
+        if (now < gurgles[i].at) continue
+        if (soundRef.current && now - gurgles[i].at < 400) playWaterGurgle(gurgles[i].level)
+        gurgles.splice(i, 1)
+      }
+    }
+
+    // How much light is on the water: almost none in the dark, a little under
+    // the moon, plenty when lightning, the aurora or dawn lights the land.
+    const lakeLight = (now: number) => Math.min(1, (moonRef.current ? 0.16 : 0) + landLightAt(now).level * 0.7 + clamp01(stormSignal.flash) * 0.8)
+
+    const drawPops = (now: number) => {
+      if (pops.length === 0) return
+      const light = lakeLight(now)
+      const base = 0.08 + light * 0.45
+      ctx.save()
+      ctx.lineWidth = 0.6
+      for (const pop of pops) {
+        const t = now - pop.at
+        if (t < 0) continue
+        if (t < POP_DOME_MS) {
+          // The dome swells on the surface.
+          const r = pop.size * (0.4 + 0.6 * smoothstep(t / POP_DOME_MS))
+          ctx.strokeStyle = `rgba(205, 221, 232, ${(base * 0.9).toFixed(4)})`
+          ctx.beginPath()
+          ctx.ellipse(pop.x, pop.y, r, r * 0.8, 0, Math.PI, TAU)
+          ctx.stroke()
+          ctx.fillStyle = `rgba(236, 242, 246, ${(base * 0.7).toFixed(4)})`
+          ctx.fillRect(pop.x - r * 0.35, pop.y - r * 0.6, 0.6, 0.6)
+          continue
+        }
+        // ...pops, and a flat ring spreads and fades.
+        const p = clamp01((t - POP_DOME_MS) / POP_RING_MS)
+        const rx = pop.size * (1 + 5 * (1 - Math.pow(1 - p, 2.2)))
+        const a = base * 0.75 * Math.pow(1 - p, 1.4)
+        if (a < 0.003) continue
+        ctx.strokeStyle = `rgba(196, 212, 226, ${a.toFixed(4)})`
+        ctx.beginPath()
+        ctx.ellipse(pop.x, pop.y, rx, rx * 0.2 * (0.7 + pop.scale * 0.3), 0, 0, TAU)
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+
+    const updatePops = (now: number) => {
+      for (let i = pops.length - 1; i >= 0; i--) {
+        if (now - pops[i].at > POP_DOME_MS + POP_RING_MS) pops.splice(i, 1)
+      }
     }
 
     const updateLotuses = (now: number, wetWeather: boolean) => {
@@ -308,6 +369,9 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
           }
         }
 
+        if (bubble.grow !== undefined && bubble.radius < bubble.grow) {
+          bubble.radius += (bubble.grow - bubble.radius) * (1 - Math.exp(-dt / 2_400))
+        }
         // Mature bubbles become slightly larger as pressure drops while they rise.
         bubble.radius *= 1 + 0.010 * scaled * (0.35 + maturity)
       }
@@ -320,7 +384,7 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
         const age = now - bubble.born
         const lifeT = clamp01(age / bubble.life)
         const fade = smoothstep(Math.min(1, age / 900)) * (1 - smoothstep(Math.max(0, (lifeT - 0.76) / 0.24)))
-        const gathered = 0.06 + lifeT * 0.16 + flash * 0.32 + (moonRef.current ? lifeT * 0.035 : 0)
+        const gathered = 0.05 + lifeT * 0.12 + flash * 0.32 + lakeLight(now) * 0.2
         const wobbleX = Math.sin(now * 0.0019 + bubble.phase) * bubble.radius * 0.12
         const x = bubble.x + wobbleX
         const y = bubble.y
@@ -383,8 +447,6 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
       const dt = Math.max(0, Math.min(80, now - lastFrame))
       lastFrame = now
       const test = testRef.current
-      const waterY = currentWaterY()
-      const actualWater = Number.isFinite(waterY) && (test !== null || pitchWorld.waterLevel > 0.085)
       const currentScene = sceneRef.current
       const wetWeather = currentScene === 'rain'
         || (stormRef.current && currentScene === 'calm')
@@ -400,30 +462,37 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
       // A reset/fully drained world must not leave invisible animated actors
       // keeping this layer hot. The persistent water simulation owns whether
       // there is a surface for these events to exist on at all.
-      if (test === null && (!actualWater || currentScene === 'black')) bubbles.length = 0
-      if (test === null && currentScene === 'black') lotuses.length = 0
+      if (test === null && currentScene === 'black') {
+        bubbles.length = 0
+        pops.length = 0
+        gurgles.length = 0
+        lotuses.length = 0
+      }
 
       if (test === 'lotus' && now >= testCycleAt && lotuses.length === 0) {
         spawnLotusCluster(now)
         testCycleAt = now + 55_000
-      } else if (actualWater && test === 'bubbles' && now >= testCycleAt && bubbles.length === 0) {
-        spawnBubbleBath(now, waterY)
-        testCycleAt = now + 27_000
+      } else if (test === 'bubbles' && now >= testCycleAt && bubbles.length === 0 && pops.length === 0) {
+        spawnBreath(now)
+        testCycleAt = now + 18_000
       }
 
       if (wetWeather && test === null) {
         const sustained = rainBeganAt > 0 && now - rainBeganAt >= 38_000
         if (sustained && lotuses.length === 0 && now >= nextLotusAt && currentScene !== 'black') spawnLotusCluster(now)
-        if (actualWater && now >= nextBubbleAt && bubbles.length === 0) spawnBubbleBath(now, waterY)
       }
+      if (test === null && currentScene !== 'black' && now >= nextBreathAt && bubbles.length === 0 && pops.length === 0) spawnBreath(now)
 
       updateLotuses(now, wetWeather)
       updateBubbles(now, dt)
+      updatePops(now)
+      playDueGurgles(now)
       processLightning(now)
 
       const hasLotuses = lotuses.length > 0
       const hasBubbles = bubbles.length > 0
-      const hasLife = hasLotuses || hasBubbles
+      const hasPops = pops.length > 0 || gurgles.length > 0
+      const hasLife = hasLotuses || hasBubbles || hasPops
 
       if (!canvasCleared) {
         // Bubbles can travel across the whole viewport, so they require one full
@@ -434,16 +503,17 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
         if (hasBubbles || previousHadBubbles) {
           ctx.clearRect(0, 0, width, height)
         } else {
-          // Lotus-only frames: just the lake's band.
+          // Lotus and surface-bubble frames: just the lake's band.
           const top = Math.max(0, lakeTopY(width, height) - 80)
           const bottom = Math.min(height, worldBaseY(height) + 40)
           ctx.clearRect(0, top, width, Math.max(1, bottom - top))
         }
       }
-      canvasCleared = !(hasLotuses || (actualWater && hasBubbles))
+      canvasCleared = !(hasLotuses || hasBubbles || hasPops)
       const flash = clamp01(stormSignal.flash)
       for (const lotus of lotuses) drawLakeLotus(lotus, now, flash)
-      if (actualWater) drawBubbles(now)
+      drawPops(now)
+      drawBubbles(now)
       previousHadBubbles = hasBubbles
 
       cancelSceneFrame(raf)
@@ -463,7 +533,7 @@ export function WaterLifeLayer({ scene, stormActive, soundOn, moonVisible, testM
         || lotus.state === 'charred'
       )
       const lightningActive = clamp01(stormSignal.flash) > 0.02
-      const delay = hasBubbles
+      const delay = hasBubbles || hasPops
         ? 33
         : lotusInMotion || lightningActive
           ? 42
