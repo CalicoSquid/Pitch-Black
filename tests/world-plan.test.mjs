@@ -149,26 +149,31 @@ test('tides cover every moment, in their order, about 80-100 minutes a cycle', (
   assert.ok(Math.min(...lengths) >= 50 * MINUTE)
 })
 
-test('a night holds about 2-4 notable moments; very rare ones only come in the deep tide', () => {
+test('a night is full of small notable moments, and every long night holds one of the rarest', () => {
   const nights = []
   let veryRare = 0
+  let longNightsWithout = 0
   for (let seed = 100; seed < 400; seed += 1) {
     const plan = createWorldPlan({ seed, epoch: EPOCH })
     // Skip the opening hours of a new world and look at an ordinary night.
     const from = EPOCH + DAY
     const events = plan.eventsBetween(from, from + 8 * HOUR)
     nights.push(events.filter(isNotable).length)
-    for (const event of events.filter(isVeryRare)) {
+    for (const event of events.filter((e) => e.type === 'rare' && ['aurora', 'supernova', 'owl-army', 'owl-ufo'].includes(e.rare))) {
       veryRare += 1
-      if (event.rare !== 'owl-ufo') assert.equal(plan.tideAt(event.at).tide, 'deep', `${event.rare} outside the deep tide`)
+      const tide = plan.tideAt(event.at).tide
+      if (event.rare === 'aurora' || event.rare === 'supernova') assert.equal(tide, 'deep', `${event.rare} outside the deep tide`)
+      else assert.ok(tide === 'lively' || tide === 'still', `${event.rare} in the ${tide} tide`)
     }
+    const long = plan.eventsBetween(from, from + 12 * HOUR)
+    if (!long.some((e) => e.type === 'rare' && ['aurora', 'supernova', 'owl-army', 'owl-ufo'].includes(e.rare))) longNightsWithout += 1
   }
   const mean = nights.reduce((a, b) => a + b, 0) / nights.length
-  assert.ok(mean >= 2 && mean <= 4.5, `mean notable per night ${mean.toFixed(2)}`)
-  assert.ok(nights.filter((n) => n <= 1).length > 0, 'some nights are nearly still')
-  assert.ok(Math.max(...nights) <= 12, `busiest night ${Math.max(...nights)}`)
+  assert.ok(mean >= 8 && mean <= 14, `mean notable per 8 h ${mean.toFixed(2)}`)
+  assert.ok(Math.max(...nights) <= 22, `busiest night ${Math.max(...nights)}`)
   const perNight = veryRare / nights.length
-  assert.ok(perNight > 0.05 && perNight < 0.6, `very rare per night ${perNight.toFixed(2)}`)
+  assert.ok(perNight > 0.6 && perNight < 1.4, `rarest per 8 h ${perNight.toFixed(2)}`)
+  assert.ok(longNightsWithout <= 6, `${longNightsWithout} of 300 twelve-hour nights without a rare sight`)
 })
 
 test('the deep tide is quiet; the lively tide is where small moments gather', () => {

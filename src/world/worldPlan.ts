@@ -225,15 +225,34 @@ const TIDE_LENGTH: Record<Tide, [number, number]> = {
   still: [10 * MINUTE, 20 * MINUTE],
 }
 const WEATHER_CHANCE = 0.55
-/** How many notable moments a cycle holds: usually none, sometimes one, now and then two. */
-const NOTABLE_COUNT: readonly (readonly [number, number])[] = [[0, 0.55], [1, 0.37], [2, 0.08]]
-const VERY_RARE_CHANCE = 0.035
+/**
+ * How many notable moments a cycle (about 80 minutes) holds: one to three, so
+ * the owl, the train and the lantern each come by three or four times a night
+ * and the stranger moments once or twice.
+ */
+const NOTABLE_COUNT: readonly (readonly [number, number])[] = [[1, 0.35], [2, 0.45], [3, 0.2]]
+/**
+ * The rarest sights: one in every block of this many cycles (about eight
+ * hours), at a cycle in the middle half of the block, so they never fall
+ * more than about twelve hours apart: every long night has one, and each
+ * kind comes round every three nights or so. Decided per block, not by
+ * looking back, so any cycle can still be built on its own.
+ */
+const RARE_BLOCK = 6
+type VeryRareKind = 'aurora' | 'supernova' | 'owl-army' | 'owl-ufo'
+const VERY_RARE_KINDS: readonly (readonly [VeryRareKind, number])[] = [['aurora', 1], ['supernova', 1], ['owl-army', 1], ['owl-ufo', 1]]
+const VERY_RARE_TIDES: Record<VeryRareKind, readonly Tide[]> = {
+  aurora: ['deep'],
+  supernova: ['deep'],
+  'owl-army': ['lively', 'still'],
+  'owl-ufo': ['lively', 'still'],
+}
 const AIRPLANE_CHANCE = 0.35
 const FOG_CHANCE = 0.6
 
 type NotableKind = 'owl' | 'train' | 'lantern' | 'great-meteor' | 'distant-storm' | 'impossible-star'
 const NOTABLE_KINDS: readonly (readonly [NotableKind, number])[] = [
-  ['owl', 26], ['train', 18], ['lantern', 16], ['distant-storm', 15], ['impossible-star', 15], ['great-meteor', 10],
+  ['owl', 23], ['train', 22], ['lantern', 22], ['distant-storm', 11], ['impossible-star', 11], ['great-meteor', 11],
 ]
 const NOTABLE_TIDES: Record<NotableKind, readonly Tide[]> = {
   owl: ['lively', 'still'],
@@ -388,11 +407,12 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
       events.push({ id: eventId(stream, index, slot), type: 'life', life: { ...life, startedAt: at }, at, endsAt: at + (life.duration ?? 0) })
     }
 
-    // 1. Very rare: only in the deep tide.
-    const rare = rngFor(seed, Stream.VeryRare, index)
-    if (rare.chance(VERY_RARE_CHANCE)) {
-      const kind = rare.chance(0.6) ? 'aurora' : 'supernova'
-      const at = place(rare, ['deep'], RARE_DURATION[kind])
+    // 1. The rarest: one per block of cycles, in the cycle the block picks.
+    const block = Math.floor(index / RARE_BLOCK)
+    const blockRng = rngFor(seed, Stream.VeryRare, block)
+    if (index === block * RARE_BLOCK + Math.floor(RARE_BLOCK / 4) + Math.floor(blockRng.next() * (RARE_BLOCK / 2))) {
+      const kind = pickWeighted(blockRng, VERY_RARE_KINDS)
+      const at = place(blockRng, VERY_RARE_TIDES[kind], RARE_DURATION[kind])
       if (at !== null) addRare(Stream.VeryRare, 0, kind, at)
     }
 
@@ -418,17 +438,20 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     // 4. The cycle's notable moments.
     const notable = rngFor(seed, Stream.Notable, index)
     const count = pickWeighted(notable, NOTABLE_COUNT)
+    const picked = new Set<NotableKind>()
     for (let slot = 0; slot < count; slot += 1) {
-      const kind = pickWeighted(notable, NOTABLE_KINDS)
+      // Never the same kind twice in a cycle: two owls minutes apart look like a glitch.
+      let kind = pickWeighted(notable, NOTABLE_KINDS)
+      for (let retry = 0; retry < 4 && picked.has(kind); retry += 1) kind = pickWeighted(notable, NOTABLE_KINDS)
+      if (picked.has(kind)) continue
+      picked.add(kind)
       if (kind === 'train' || kind === 'lantern') {
         addLife(Stream.Notable, slot, kind, notable, NOTABLE_TIDES[kind])
         continue
       }
-      // Now and then an owl brings friends, or something stranger.
-      const variant = notable.next()
-      const rareKind: RareEventKind = kind === 'owl' ? (variant < 0.05 ? 'owl-ufo' : variant < 0.13 ? 'owl-army' : 'owl') : kind
-      const at = place(notable, NOTABLE_TIDES[kind], RARE_DURATION[rareKind])
-      if (at !== null) addRare(Stream.Notable, slot, rareKind, at)
+      // (The owl army and the abduction are among the rarest sights, above.)
+      const at = place(notable, NOTABLE_TIDES[kind], RARE_DURATION[kind])
+      if (at !== null) addRare(Stream.Notable, slot, kind, at)
     }
 
     // 5. Now and then an airplane crosses a calm sky.
