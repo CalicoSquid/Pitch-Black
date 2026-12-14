@@ -817,13 +817,13 @@ function drawOwl(ctx: CanvasRenderingContext2D, width: number, height: number, e
 
 
 function drawOwlArmy(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, id: number) {
-  const duration = 7_650
+  const duration = 8_050
   if (elapsed < 0 || elapsed > duration) return
 
   // The real field hoot begins at 5.35s; give it a beat to register before the
   // reveal so the sequence reads as hoot -> twenty eyes -> nothing.
   const armyStart = 6_100
-  const armyEnd = 7_300
+  const armyEnd = 7_700
   if (elapsed < armyStart) {
     drawOwl(ctx, width, height, elapsed, id)
     return
@@ -835,8 +835,14 @@ function drawOwlArmy(ctx: CanvasRenderingContext2D, width: number, height: numbe
   const presence = clamp01(fadeIn * fadeOut)
   if (presence <= 0.001) return
 
-  // Ten pairs = twenty eyes total. They arrive together, hold their gaze and
-  // disappear together; no chorus, no individual animation and no second joke.
+  // Ten pairs = twenty eyes total. They arrive together and hold their gaze;
+  // then a blink runs down the line, outward from the owl on the oak, one
+  // pair after the next. One pair misses it and blinks on its own, slowly,
+  // a beat after everyone else. Then they are gone together.
+  const perchX = owlPerch(width, height).x
+  const order = Array.from({ length: 10 }, (_, i) => i)
+  const xs: number[] = []
+  const pairs: { x: number; y: number; spacing: number; rx: number; alpha: number }[] = []
   for (let i = 0; i < 10; i++) {
     const lane = i / 9
     const jitter = (seededFrac(id * 41.7 + i * 13.9 + 2.4) - 0.5) * 0.055
@@ -849,8 +855,28 @@ function drawOwlArmy(ctx: CanvasRenderingContext2D, width: number, height: numbe
     const scale = 0.66 + seededFrac(id * 29.4 + i * 7.7 + 6.1) * 0.48
     const spacing = Math.max(7.2, Math.min(13.8, width * 0.0088)) * scale
     const eyeRx = Math.max(1.45, Math.min(2.45, width * 0.00175)) * scale
-    const pairAlpha = presence * (0.72 + seededFrac(id * 71.3 + i * 5.1) * 0.22)
-    drawOwlEyes(ctx, { x, y, spacing, rx: eyeRx, alpha: pairAlpha, openLeft: 1, openRight: 1 })
+    xs[i] = x
+    pairs.push({ x, y, spacing, rx: eyeRx, alpha: presence * (0.72 + seededFrac(id * 71.3 + i * 5.1) * 0.22) })
+  }
+  order.sort((a, b) => Math.abs(xs[a] - perchX) - Math.abs(xs[b] - perchX))
+  // The late pair sits mid-line, so its blink stands alone rather than
+  // reading as the end of the ripple.
+  const late = order[3 + Math.floor(seededFrac(id * 19.3 + 4.2) * 4)]
+  const rippleAt = 6_620
+  let step = 0
+  for (const i of order) {
+    if (i === late) {
+      const lazy = owlBlinkOpen(elapsed, 7_350, 185)
+      drawOwlEyes(ctx, { ...pairs[i], openLeft: lazy, openRight: lazy })
+      continue
+    }
+    const at = rippleAt + step * 55
+    step += 1
+    drawOwlEyes(ctx, {
+      ...pairs[i],
+      openLeft: owlBlinkOpen(elapsed, at, 105),
+      openRight: owlBlinkOpen(elapsed, at + 12, 105),
+    })
   }
 }
 
@@ -1134,7 +1160,7 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
       if (kind === 'distant-storm') return 72_000
       if (kind === 'impossible-star') return 32_000
       if (kind === 'owl') return 9_600
-      if (kind === 'owl-army') return 7_650
+      if (kind === 'owl-army') return 8_050
       if (kind === 'owl-ufo') return OWL_UFO_MS
       return 0
     }

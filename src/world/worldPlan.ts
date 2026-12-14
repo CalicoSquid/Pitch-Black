@@ -112,7 +112,7 @@ export const RARE_DURATION: Record<RareEventKind, number> = {
   'ground-fog': 86_000,
   'impossible-star': 32_000,
   owl: 9_600,
-  'owl-army': 7_650,
+  'owl-army': 8_050,
   'owl-ufo': 21_600,
 }
 
