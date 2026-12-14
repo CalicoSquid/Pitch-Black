@@ -32,7 +32,7 @@ function maxAtOnce() {
   return typeof window !== 'undefined' && window.innerWidth < 700 ? 2 : 5
 }
 
-export function sendUpBalloon(from: Balloon['from'], kind: Balloon['kind'], delay = 0) {
+export function sendUpBalloon(from: Balloon['from'], kind: Balloon['kind'], delay = 0, x?: number) {
   const now = worldClock.now()
   // Drop the ones long gone so the list stays short.
   for (let i = skyBalloons.length - 1; i >= 0; i--) {
@@ -41,7 +41,7 @@ export function sendUpBalloon(from: Balloon['from'], kind: Balloon['kind'], dela
   skyBalloons.push({
     born: now + delay,
     from,
-    x: from === 'near' ? 0.3 + Math.random() * 0.4 : 0.08 + Math.random() * 0.84,
+    x: x ?? (from === 'near' ? 0.3 + Math.random() * 0.4 : 0.08 + Math.random() * 0.84),
     seed: Math.random() * 1000,
     life: from === 'near' ? 150_000 + Math.random() * 40_000 : 120_000 + Math.random() * 50_000,
     kind,
@@ -60,6 +60,32 @@ function randomId() {
 }
 
 const session = { id: '', lastSent: Number.NEGATIVE_INFINITY, seen: new Set<number>(), enabled: false }
+
+// Someone else's lantern is on its way: tells listeners when it leaves the ground.
+const otherReleaseListeners = new Set<(born: number) => void>()
+export function onOtherRelease(listener: (born: number) => void) {
+  otherReleaseListeners.add(listener)
+  return () => { otherReleaseListeners.delete(listener) }
+}
+
+// The first-night introduction: shown once per browser, and skipped for
+// anyone who has already sent a lantern themselves.
+const INTRO_KEY = 'tqw-lantern-intro'
+export function lanternIntroDone() {
+  try { return localStorage.getItem(INTRO_KEY) === '1' } catch { return true }
+}
+export function markLanternIntroDone() {
+  try { localStorage.setItem(INTRO_KEY, '1') } catch { /* private mode: nothing kept */ }
+}
+
+/**
+ * Your first night: one lantern rises from your own shore to show what they
+ * are. Only on this screen: it is never sent to anyone, so every lantern the
+ * others see is still one a real person chose to send.
+ */
+export function introduceLantern() {
+  sendUpBalloon('near', 'sent', 0)
+}
 
 type SkyReply = { others: number; releases: number[]; released: boolean }
 
@@ -98,7 +124,12 @@ function take(reply: SkyReply) {
   for (const at of reply.releases) {
     if (session.seen.has(at)) continue
     session.seen.add(at)
-    if (aliveCount('sent') < maxAtOnce()) sendUpBalloon('far', 'sent', 2_000 + Math.random() * 20_000)
+    if (aliveCount('sent') < maxAtOnce()) {
+      const delay = 2_000 + Math.random() * 20_000
+      sendUpBalloon('far', 'sent', delay)
+      const born = worldClock.now() + delay
+      for (const listener of otherReleaseListeners) listener(born)
+    }
   }
 }
 
@@ -129,11 +160,15 @@ export function canSendLantern() {
   return session.enabled && realClock.now() - session.lastSent > SEND_COOLDOWN_MS
 }
 
-/** Send up your own lantern: it rises from your bank, and the others see it soon. */
-export async function sendLantern() {
+/**
+ * Send up your own lantern: it rises from your bank (from under your finger,
+ * when held on the sky), and the others see it soon.
+ */
+export async function sendLantern(x?: number) {
   if (!canSendLantern()) return false
   session.lastSent = realClock.now()
-  sendUpBalloon('near', 'sent', 400)
+  markLanternIntroDone()
+  sendUpBalloon('near', 'sent', 400, x === undefined ? undefined : Math.max(0.06, Math.min(0.94, x)))
   const reply = await ask(true)
   if (reply) take(reply)
   return true

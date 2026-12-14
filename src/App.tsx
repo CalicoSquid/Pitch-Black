@@ -1,5 +1,6 @@
 import { shoreTest } from './world/shoreLife'
 import { canSendLantern, sendLantern, sendUpBalloon, useSharedSky } from './world/sharedSky'
+import { useLanternNotes } from './ui/useLanternNotes'
 import { isVisitorsOwnWorld } from './world/worldSeed'
 import { FireBalloonLayer } from './layers/FireBalloonLayer'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -225,6 +226,12 @@ function App() {
   const sharedSkyOn = testMode === null && !recording && isVisitorsOwnWorld()
   useSharedSky(sharedSkyOn)
   const [lanternSentAt, setLanternSentAt] = useState<number | null>(null)
+  // Press and hold the sky: a warm glow gathers under the finger, then lifts
+  // away as your own lantern.
+  const [holdGlow, setHoldGlow] = useState<{ id: number; x: number; y: number; phase: 'gathering' | 'released' | 'fizzle' } | null>(null)
+  const holdRef = useRef<{ id: number; x: number; y: number; showTimer: number; releaseTimer: number; released: boolean } | null>(null)
+  const holdIdRef = useRef(0)
+  const holdAllowedRef = useRef(false)
   useEffect(() => {
     if (testMode !== 'balloons') return
     // A stand-in sky for checking the look: four others, and one of your own.
@@ -246,6 +253,7 @@ function App() {
   const manualBlack = !aliveOn && scene === 'black' && !layers.moon && !layers.storm && !layers.fireflies
   const worldEventsActive = testMode === null && !manualBlack
   const showerNote = useShowerNote(worldEventsActive && !recording)
+  const lanternNotes = useLanternNotes(sharedSkyOn && worldEventsActive)
   const [showUtilities, setShowUtilities] = useState(false)
   // The sky picker opens from the sky chip on the dock.
   const [skyOpen, setSkyOpen] = useState(false)
@@ -844,11 +852,73 @@ function App() {
     return !target.closest('button, input, label, .control-dock, .utility-panel, dialog, .sunrise-wake-actions')
   }
 
+  const HOLD_SHOW_MS = 180
+  const HOLD_RELEASE_MS = 1_000
+
+  const cancelHold = () => {
+    const hold = holdRef.current
+    if (!hold) return
+    realClock.clearTimeout(hold.showTimer)
+    realClock.clearTimeout(hold.releaseTimer)
+    holdRef.current = null
+    if (!hold.released) setHoldGlow((glow) => (glow?.id === hold.id ? null : glow))
+  }
+
+  const releaseHold = () => {
+    const hold = holdRef.current
+    if (!hold) return
+    hold.released = true
+    // A long press is not half of a double tap.
+    lastWorldTapRef.current = null
+    const { id, x, y } = hold
+    if (canSendLantern()) {
+      void sendLantern(x / Math.max(1, window.innerWidth))
+      setLanternSentAt(worldClock.wallNow())
+      setHoldGlow({ id, x, y, phase: 'released' })
+      realClock.setTimeout(() => setHoldGlow((glow) => (glow?.id === id ? null : glow)), 1_400)
+    } else {
+      setHoldGlow({ id, x, y, phase: 'fizzle' })
+      lanternNotes.show('your lantern is still rising')
+      realClock.setTimeout(() => setHoldGlow((glow) => (glow?.id === id ? null : glow)), 600)
+    }
+  }
+
+  const startHold = (x: number, y: number) => {
+    cancelHold()
+    const id = ++holdIdRef.current
+    holdRef.current = {
+      id,
+      x,
+      y,
+      released: false,
+      showTimer: realClock.setTimeout(() => setHoldGlow({ id, x, y, phase: 'gathering' }), HOLD_SHOW_MS),
+      releaseTimer: realClock.setTimeout(releaseHold, HOLD_RELEASE_MS),
+    }
+  }
+
   const handleWorldPointerDown = (event: React.PointerEvent<HTMLElement>) => {
     if (isWorldSurfaceTarget(event.target)) {
       setShowUtilities(false)
       setSkyOpen(false)
+      if (holdAllowedRef.current && event.isPrimary && (event.pointerType !== 'mouse' || event.button === 0)) {
+        startHold(event.clientX, event.clientY)
+      }
     }
+  }
+
+  const handleWorldPointerMove = (event: React.PointerEvent<HTMLElement>) => {
+    const hold = holdRef.current
+    if (!hold || hold.released) return
+    if (Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > 14) cancelHold()
+  }
+
+  const handleWorldPointerCancel = () => {
+    if (holdRef.current && !holdRef.current.released) cancelHold()
+  }
+
+  const handleWorldContextMenu = (event: React.MouseEvent<HTMLElement>) => {
+    // Holding the sky on a phone would otherwise open the browser's menu.
+    if (holdAllowedRef.current && isWorldSurfaceTarget(event.target)) event.preventDefault()
   }
 
   const handleWorldDoubleClick = (event: React.MouseEvent<HTMLElement>) => {
@@ -857,6 +927,14 @@ function App() {
   }
 
   const handleWorldPointerUp = (event: React.PointerEvent<HTMLElement>) => {
+    const hold = holdRef.current
+    if (hold) {
+      if (hold.released) {
+        holdRef.current = null
+        return
+      }
+      cancelHold()
+    }
     if (event.pointerType === 'mouse' || !isWorldSurfaceTarget(event.target)) return
 
     const now = realClock.now()
@@ -977,6 +1055,11 @@ function App() {
           ? { icon: <Flame size={17} strokeWidth={1.5} />, name: 'Ember', detail: null }
           : { icon: <Circle size={17} strokeWidth={1.5} />, name: blackoutActive ? 'Pure black' : 'Black sky', detail: null }
   const interfaceAwake = controlsVisible || showUtilities || skyOpen || sunrisePanelOpen || firstVisit
+  const holdAllowed = sharedSkyOn && displayScene !== 'black'
+  useEffect(() => {
+    holdAllowedRef.current = holdAllowed
+    if (!holdAllowed) cancelHold()
+  })
 
   return (
     <main
@@ -992,6 +1075,9 @@ function App() {
       onPointerDown={handleWorldPointerDown}
       onDoubleClick={handleWorldDoubleClick}
       onPointerUp={handleWorldPointerUp}
+      onPointerMove={handleWorldPointerMove}
+      onPointerCancel={handleWorldPointerCancel}
+      onContextMenu={handleWorldContextMenu}
     >
       <div className="scene-layer">
         {(aliveRuntimeOn || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || (testMode === 'elements' && elementsScene === 'calm')) && <AliveNightSky phase={testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' ? 'calm' : alivePhase} />}
@@ -1154,9 +1240,17 @@ function App() {
         <div className="first-visit-secondary">{soundHintVisible ? 'Tap anywhere for sound. ' : ''}Double-tap for fullscreen.</div>
       </div>
 
-      <div className={`shower-note ${showerNote.visible && !showUtilities ? 'visible' : ''}`} aria-hidden={!showerNote.visible}>
-        {showerNote.text}
+      <div className={`shower-note ${(lanternNotes.visible || showerNote.visible) && !showUtilities ? 'visible' : ''} ${lanternNotes.visible ? 'wraps' : ''}`} aria-hidden={!(lanternNotes.visible || showerNote.visible)}>
+        {lanternNotes.visible ? lanternNotes.text : showerNote.text}
       </div>
+      {holdGlow && (
+        <div
+          key={holdGlow.id}
+          className={`hold-glow ${holdGlow.phase}`}
+          style={{ left: holdGlow.x, top: holdGlow.y }}
+          aria-hidden="true"
+        />
+      )}
 
       <div className={`sound-hint ${soundHintVisible && !firstVisit && !showUtilities ? 'visible' : ''}`} aria-hidden={!soundHintVisible || firstVisit}>
         tap for sound

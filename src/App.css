@@ -1766,6 +1766,39 @@ html[data-render-quality="low"] .utility-panel {
 .shower-note.visible { opacity: 1; }
 @media (max-width: 420px) { .shower-note { letter-spacing: .2em; font-size: 10px; } }
 @media (prefers-reduced-motion: reduce) { .shower-note { transition-duration: 0ms; } }
+/* Lantern lines can be long: let them wrap on narrow screens. */
+.shower-note.wraps { white-space: normal; width: min(88vw, 560px); text-align: center; line-height: 1.9; }
+
+/* Holding the sky: a warm glow gathers under the finger, then lifts away. */
+.pitchblack { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.pitchblack :is(input, textarea, dialog, .utility-panel) { -webkit-user-select: text; user-select: text; }
+.hold-glow {
+  position: fixed;
+  z-index: 25;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 214, 150, .55) 0, rgba(240, 160, 80, .22) 22%, rgba(220, 120, 50, .06) 48%, rgba(0, 0, 0, 0) 70%);
+  opacity: 0;
+  transform: scale(.25);
+}
+.hold-glow.gathering { animation: hold-gather 820ms ease-out forwards; }
+.hold-glow.released { animation: hold-lift 1.3s ease-in forwards; }
+.hold-glow.fizzle { animation: hold-fizzle 500ms ease-out forwards; }
+@keyframes hold-gather { to { opacity: 1; transform: scale(1); } }
+@keyframes hold-lift {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-90px) scale(.35); }
+}
+@keyframes hold-fizzle {
+  from { opacity: .8; transform: scale(.9); }
+  to { opacity: 0; transform: scale(.6); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hold-glow.gathering, .hold-glow.released, .hold-glow.fizzle { animation-duration: 1ms; }
+}
 @keyframes sound-hint-breathe { 50% { color: rgba(255,255,255,.2); } }
 @media (prefers-reduced-motion: reduce) {
   .sound-hint, .sound-hint.visible { animation: none; transition-duration: 0ms; }
