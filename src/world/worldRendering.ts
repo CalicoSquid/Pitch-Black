@@ -195,6 +195,8 @@ export function drawTerrain(
   time = 0,
   wet = 0,
   cache: TerrainRenderCache,
+  moonLight = 0.6,
+  flash = 0,
 ) {
   const snow = pitchWorld.drifts
   const ground = pitchWorld.ground
@@ -259,7 +261,20 @@ export function drawTerrain(
   ctx.fillStyle = 'rgba(2, 3, 3, 0.22)'
   ctx.fill()
 
-  // Snow is now a distinct layer sitting on the permanent terrain.
+  // Snow is a distinct layer sitting on the permanent terrain.
+  let top = Number.POSITIVE_INFINITY
+  let bottom = Number.NEGATIVE_INFINITY
+  let deepest = 0
+  for (let i = 0; i < snow.length; i++) {
+    if (cache.snowDepth[i] > deepest) deepest = cache.snowDepth[i]
+    if (snowY[i] < top) top = snowY[i]
+    if (snowBaseY[i] > bottom) bottom = snowBaseY[i]
+  }
+
+  const brightness = Math.max(0.08, light)
+  // How strongly the moon (or a flash) picks the snow out of the dark.
+  const shine = Math.min(1.8, brightness * (0.78 + 0.5 * moonLight) + flash * 1.1)
+
   ctx.beginPath()
   ctx.moveTo(0, snowY[0])
   for (let i = 1; i < snow.length; i++) {
@@ -269,27 +284,22 @@ export function drawTerrain(
     const y = snowY[i]
     ctx.quadraticCurveTo(prevX, prevY, (prevX + x) / 2, (prevY + y) / 2)
   }
-
   for (let i = snow.length - 1; i >= 0; i--) {
-    const x = cache.gridX[i]
-    ctx.lineTo(x, snowBaseY[i])
+    ctx.lineTo(cache.gridX[i], snowBaseY[i])
   }
   ctx.closePath()
 
-  const brightness = Math.max(0.08, light)
-  if (!cache.gradient || cache.gradientHeight !== height) {
-    const gradient = ctx.createLinearGradient(0, baseY - 90, 0, baseY + 12)
-    gradient.addColorStop(0, 'rgba(231, 237, 242, 0.175)')
-    gradient.addColorStop(0.45, 'rgba(214, 223, 231, 0.128)')
-    gradient.addColorStop(1, 'rgba(169, 184, 196, 0.048)')
-    cache.gradient = gradient
-    cache.gradientHeight = height
-  }
-  const previousAlpha = ctx.globalAlpha
-  ctx.globalAlpha = previousAlpha * brightness
-  ctx.fillStyle = cache.gradient
+  // The body brightens toward the tallest crest, so banks read as banks and
+  // the hollows between them stay dim.
+  const bodyTop = Math.min(top, bottom - 10)
+  const body = ctx.createLinearGradient(0, bodyTop, 0, bottom + 2)
+  body.addColorStop(0, `rgba(234, 240, 246, ${0.25 * shine})`)
+  body.addColorStop(0.5, `rgba(214, 224, 233, ${0.14 * shine})`)
+  body.addColorStop(1, `rgba(160, 176, 190, ${0.045 * shine})`)
+  ctx.fillStyle = body
   ctx.fill()
-  ctx.globalAlpha = previousAlpha
+
+  if (deepest > 0.8) drawDriftLight(ctx, width, cache, shine, time)
 
   // Fine snow texture follows the raised snow surface. Its horizontal samples
   // and seeded noise are resize-static, so keep those out of the render hot path.
@@ -326,6 +336,7 @@ export function drawTerrain(
     ctx.fill()
   }
 
+  // The land's hairline edge, which bare ground keeps too.
   ctx.beginPath()
   ctx.moveTo(0, snowY[0])
   for (let i = 1; i < snow.length; i++) {
@@ -352,4 +363,121 @@ export function drawTerrain(
   }
 }
 
+function seededUnit(seed: number) {
+  const n = Math.sin(seed * 12.9898 + 78.233) * 43758.5453
+  return n - Math.floor(n)
+}
 
+const LIGHT_LEVELS = 8
+
+/**
+ * Moonlight on the drifts. The moon hangs over the middle of the view, so a
+ * slope that faces it catches light and a slope turned away (the lee of each
+ * bank) falls into shadow; both are laid over the snow body (still the current
+ * path) as horizontal gradients, so the light changes smoothly along a bank.
+ * Crests carry a cold edge of light, and a few crystals glint now and then.
+ */
+function drawDriftLight(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  cache: TerrainRenderCache,
+  shine: number,
+  time: number,
+) {
+  const { snowY, snowDepth, gridX } = cache
+  const count = snowY.length
+  const moonX = width / 2
+  const span = Math.max(1, gridX[count - 1])
+  const litStops = ctx.createLinearGradient(0, 0, span, 0)
+  const shadeStops = ctx.createLinearGradient(0, 0, span, 0)
+  const crest: Path2D[] = []
+  for (let level = 0; level < LIGHT_LEVELS; level++) crest.push(new Path2D())
+  const levelOf = (value: number) => Math.max(0, Math.min(LIGHT_LEVELS - 1, Math.round(value * (LIGHT_LEVELS - 1))))
+  const shadowStrength = Math.min(1, shine)
+
+  for (let i = 1; i < count; i++) {
+    const depth = (snowDepth[i - 1] + snowDepth[i]) * 0.5
+    const x0 = gridX[i - 1]
+    const x1 = gridX[i]
+    // Positive slope: the surface falls away to the right. Measured over a
+    // few cells so the light changes smoothly along a bank.
+    const left = Math.max(0, i - 3)
+    const right = Math.min(count - 1, i + 2)
+    const slope = (snowY[right] - snowY[left]) / Math.max(1, gridX[right] - gridX[left])
+    // Right under the moon the light comes from above, so the sides fade out there.
+    const toward = Math.max(-1, Math.min(1, (moonX - (x0 + x1) / 2) / (width * 0.12)))
+    const facing = Math.max(-1, Math.min(1, slope * toward * 5))
+    // Thin snow carries little shading of its own.
+    const body = Math.min(1, depth / 7)
+
+    if (i % 2 === 0 || i === count - 1) {
+      const at = Math.max(0, Math.min(1, ((x0 + x1) * 0.5) / span))
+      litStops.addColorStop(at, `rgba(236, 243, 250, ${Math.max(0, facing) * body * 0.15 * shine})`)
+      shadeStops.addColorStop(at, `rgba(3, 5, 9, ${Math.max(0, -facing) * body * 0.46 * shadowStrength})`)
+    }
+
+    if (depth < 0.8 || x1 <= x0) continue
+    // Convex ground (a crest or shoulder) catches the most light.
+    const y0 = snowY[i - 1]
+    const y1 = snowY[i]
+    const before = snowY[Math.max(0, i - 4)]
+    const after = snowY[Math.min(count - 1, i + 3)]
+    const convex = Math.max(0, Math.min(1, ((before + after) * 0.5 - (y0 + y1) * 0.5) / 5))
+    const edge = Math.min(1, 0.2 + Math.max(0, facing) * 0.55 + convex * 0.7) * body
+    if (edge > 0.05) {
+      const path = crest[levelOf(edge)]
+      path.moveTo(x0, y0)
+      path.lineTo(x1, y1)
+    }
+  }
+
+  ctx.fillStyle = shadeStops
+  ctx.fill()
+  ctx.fillStyle = litStops
+  ctx.fill()
+
+  ctx.lineCap = 'round'
+  for (let level = 1; level < LIGHT_LEVELS; level++) {
+    const amount = level / (LIGHT_LEVELS - 1)
+    if (amount > 0.5) {
+      ctx.strokeStyle = `rgba(214, 228, 242, ${amount * 0.09 * shine})`
+      ctx.lineWidth = 3
+      ctx.stroke(crest[level])
+    }
+    ctx.strokeStyle = `rgba(242, 247, 252, ${Math.min(0.75, amount * 0.46 * shine)})`
+    ctx.lineWidth = 0.85
+    ctx.stroke(crest[level])
+  }
+
+  // Glints: a few crystals on the snow catch the moon for a moment.
+  if (shine < 0.15) return
+  const glint = Math.min(1, shine)
+  for (let i = 2; i < count - 2; i++) {
+    const depth = snowDepth[i]
+    if (depth < 2.5) continue
+    const pick = seededUnit(i * 7.31 + 1.7)
+    if (pick > 0.12) continue
+    const pace = seededUnit(i * 3.77 + 9.1)
+    const twinkle = Math.sin(time * (0.0006 + pace * 0.001) + pick * 900)
+    if (twinkle < 0.94) continue
+    const peak = (twinkle - 0.94) / 0.06
+    const alpha = peak * peak * 0.6 * glint * Math.min(1, depth / 6)
+    const x = gridX[i] + (pace - 0.5) * 5
+    const y = snowY[i] + 0.9 + pace * Math.min(5, depth * 0.25)
+    ctx.fillStyle = `rgba(246, 250, 255, ${alpha})`
+    ctx.beginPath()
+    ctx.arc(x, y, 0.6 + peak * 0.3, 0, Math.PI * 2)
+    ctx.fill()
+    if (peak > 0.45) {
+      const arm = 1.1 + peak * 2.1
+      ctx.strokeStyle = `rgba(246, 250, 255, ${alpha * 0.7})`
+      ctx.lineWidth = 0.4
+      ctx.beginPath()
+      ctx.moveTo(x - arm, y)
+      ctx.lineTo(x + arm, y)
+      ctx.moveTo(x, y - arm)
+      ctx.lineTo(x, y + arm)
+      ctx.stroke()
+    }
+  }
+}

@@ -12,6 +12,9 @@ import {
   type TerrainRenderCache,
 } from '../world/worldRendering'
 import { worldClock } from '../world/worldClock'
+import { moonAt } from '../world/moon'
+import { landLightAt } from '../world/landLight'
+import { THAW_HOLD_SECONDS, snowTest, thawDrifts } from '../world/snowDrifts'
 
 function clamp01(value: number) {
   return Math.max(0, Math.min(1, value))
@@ -174,6 +177,57 @@ function drawAmbientLantern(
   ctx.restore()
 }
 
+type Footprint = { x: number; born: number; foot: number; scale: number }
+
+/** Footprints fill back in over this long; falling snow fills them faster. */
+const PRINT_LIFE_MS = 9 * 60_000
+const PRINT_LIFE_SNOWING_MS = 3 * 60_000
+
+/**
+ * The lantern walker's footprints in the snow: small dark dents along the
+ * crest line that the lamp lights as it passes and that slowly fill back in.
+ */
+function drawFootprints(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  prints: Footprint[],
+  cache: TerrainRenderCache,
+  now: number,
+  snowing: boolean,
+  shine: number,
+) {
+  const life = snowing ? PRINT_LIFE_SNOWING_MS : PRINT_LIFE_MS
+  const lamp = ambientLanternSignal.active ? ambientLanternSignal : null
+  ctx.save()
+  for (const print of prints) {
+    const age = now - print.born
+    if (age < 0 || age > life) continue
+    const index = worldIndexAt(print.x, width)
+    const depth = cache.snowDepth[index] ?? 0
+    if (depth < 1.2) continue
+    const fresh = 1 - age / life
+    const lampNear = lamp ? Math.max(0, 1 - Math.abs(lamp.x - print.x) / (38 * lamp.scale)) * lamp.alpha : 0
+    const alpha = Math.pow(fresh, 1.5) * Math.min(1, depth / 4) * (0.34 + Math.min(1, shine) * 0.2 + lampNear * 0.3)
+    const y = cache.snowY[index] + 1.0 + print.foot * 0.5
+    const rx = 2.3 * print.scale
+    // Carve the dent out of the snow itself, so the crest line breaks there.
+    ctx.globalCompositeOperation = 'destination-out'
+    ctx.fillStyle = `rgba(0, 0, 0, ${Math.min(0.85, alpha * 1.7)})`
+    ctx.beginPath()
+    ctx.ellipse(print.x, y, rx, 1.05 * print.scale, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.globalCompositeOperation = 'source-over'
+    // The lamp catches the far lip of each dent.
+    if (lampNear > 0.02) {
+      ctx.fillStyle = `rgba(255, 214, 158, ${lampNear * fresh * 0.22})`
+      ctx.beginPath()
+      ctx.ellipse(print.x, y + 1.1 * print.scale, rx * 0.8, 0.4 * print.scale, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+  ctx.restore()
+}
+
 export function WorldBaseScene({ scene }: { scene: Scene }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const sceneRef = useRef(scene)
@@ -198,6 +252,12 @@ export function WorldBaseScene({ scene }: { scene: Scene }) {
     let light = sceneRef.current === 'snow' ? 1 : 0.82
     let idleCleared = false
     let materialTick = 0
+    let snowQuietFor = THAW_HOLD_SECONDS
+    let moonLight = moonAt(worldClock.wallNow()).illumination
+    let moonReadAt = worldClock.now()
+    let prints: Footprint[] = []
+    let lastStep = -1
+    let lastWalker = -1
     const terrainCache = createTerrainRenderCache()
     const surface = createCanvasSurface(canvas, ctx, 1.5, () => invalidateTerrainRenderCache(terrainCache))
 
@@ -215,6 +275,24 @@ export function WorldBaseScene({ scene }: { scene: Scene }) {
       if (sceneRef.current === 'ember') return 0.42
       if (sceneRef.current === 'calm') return 0.58
       return 0
+    }
+
+    // Each new step of the lantern walker leaves a print where there is snow.
+    const recordFootprint = (now: number) => {
+      const lamp = ambientLanternSignal
+      if (!lamp.active || !lamp.walking) return
+      if (lamp.id !== lastWalker) {
+        lastWalker = lamp.id
+        lastStep = lamp.stepIndex
+        return
+      }
+      if (lamp.stepIndex === lastStep) return
+      lastStep = lamp.stepIndex
+      const index = worldIndexAt(lamp.x, width)
+      if ((pitchWorld.drifts[index] ?? 0) < 1.5) return
+      const foot = lamp.stepIndex % 2 === 0 ? 1 : -1
+      prints.push({ x: lamp.x + foot * 0.9 * lamp.scale, born: now, foot, scale: lamp.scale })
+      if (prints.length > 160) prints.splice(0, prints.length - 160)
     }
 
     const draw = (time: number) => {
@@ -247,6 +325,12 @@ export function WorldBaseScene({ scene }: { scene: Scene }) {
       if (materialTick >= 240) {
         const tickSeconds = materialTick / 1000
         materialTick = 0
+        // Snow that has stopped falling settles away over half an hour or so.
+        if (currentScene === 'snow') snowQuietFor = 0
+        else {
+          snowQuietFor += tickSeconds * snowTest.thawSpeed
+          if (snowQuietFor > THAW_HOLD_SECONDS) thawDrifts(tickSeconds)
+        }
         const waterDecay = currentScene === 'rain' ? 0 : currentScene === 'snow' ? 1 / 6200 : 1 / 3600
         if (waterDecay > 0) {
           const decay = Math.exp(-waterDecay * tickSeconds)
@@ -271,8 +355,20 @@ export function WorldBaseScene({ scene }: { scene: Scene }) {
       }
 
       idleCleared = false
+      const now = worldClock.now()
+      if (now - moonReadAt > 10_000 || now < moonReadAt) {
+        moonReadAt = now
+        moonLight = moonAt(worldClock.wallNow()).illumination
+      }
+      const flash = landLightAt(now).level
+      recordFootprint(now)
       ctx.clearRect(0, 0, width, height)
-      drawTerrain(ctx, width, height, light, time, pitchWorld.wetness, terrainCache)
+      drawTerrain(ctx, width, height, light, time, pitchWorld.wetness, terrainCache, moonLight, flash)
+      if (prints.length > 0) {
+        prints = prints.filter((print) => now - print.born < PRINT_LIFE_MS && now >= print.born)
+        const shine = Math.max(0.08, light) * (0.5 + 0.7 * moonLight)
+        drawFootprints(ctx, width, prints, terrainCache, now, currentScene === 'snow', shine)
+      }
       drawFrozenSkin(ctx, width, height, Math.max(0.20, light), terrainCache.groundY)
       drawStandingWater(ctx, width, height, Math.max(0.20, light), terrainCache.groundY)
       drawAmbientLantern(ctx, width, height, terrainCache)

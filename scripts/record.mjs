@@ -109,6 +109,14 @@ function cycleBounds(time) {
   return [first.startsAt, last.endsAt]
 }
 
+/** Could snow from a recent fall still be on the ground? (The deepest thaws within about 42 minutes.) */
+function snowLyingAt(time) {
+  for (let t = time - 45 * MINUTE; t <= time; t += MINUTE) {
+    if (plan.weatherAt(t).phase === 'snow') return true
+  }
+  return false
+}
+
 function slices() {
   const workers = Math.max(1, Math.floor(Number(args.workers)))
   const cuts = new Set()
@@ -116,8 +124,11 @@ function slices() {
     const target = from + (k * duration) / workers
     let at = target
     if (args.split === 'cycles') {
+      // A slice starts on bare ground, so don't cut while snow could be lying.
       const [start, end] = cycleBounds(target)
-      at = target - start <= end - target ? start : end
+      const near = target - start <= end - target ? start : end
+      const far = near === start ? end : start
+      at = snowLyingAt(near) && !snowLyingAt(far) ? far : near
     }
     const frame = Math.round((at - from) / FRAME)
     if (frame > FPS * 60 && frame < totalFrames - FPS * 60) cuts.add(frame)

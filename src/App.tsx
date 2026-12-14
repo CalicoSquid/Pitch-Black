@@ -46,6 +46,7 @@ import { SunriseDialog, SunriseWakeActions } from './sunrise/SunriseDialog'
 import { SunriseLayer } from './sunrise/SunriseLayer'
 import { useSunriseAlarm } from './sunrise/useSunriseAlarm'
 import { realClock, worldClock } from './world/worldClock'
+import { buildMatureDrifts, snowTest } from './world/snowDrifts'
 import { owlPerch } from './world/distantLandscape'
 import { useShowerNote } from './ui/useShowerNote'
 import { recording, recordingSound } from './recordMode'
@@ -68,7 +69,7 @@ function isOwlEvent(kind: string) {
   return kind === 'owl' || kind === 'owl-army' || kind === 'owl-ufo'
 }
 
-type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons' | 'great-meteor' | 'fireballs' | 'owl-eyes' | 'impossible-star' | 'distant-storm'
+type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons' | 'great-meteor' | 'fireballs' | 'owl-eyes' | 'impossible-star' | 'distant-storm' | 'snow-drifts'
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
@@ -99,7 +100,7 @@ function isUntouchedOldOpening(saved: Partial<PitchPreferences>) {
 function readVisualTestMode(): VisualTestMode | null {
   if (typeof window === 'undefined') return null
   const test = new URLSearchParams(window.location.search).get('test')
-  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' || test === 'great-meteor' || test === 'fireballs' || test === 'owl-eyes' || test === 'impossible-star' || test === 'distant-storm' ? test : null
+  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' || test === 'great-meteor' || test === 'fireballs' || test === 'owl-eyes' || test === 'impossible-star' || test === 'distant-storm' || test === 'snow-drifts' ? test : null
 }
 
 type OwlEyesStim = 'balloon' | 'meteor' | 'flash' | 'idle'
@@ -290,7 +291,7 @@ function App() {
   })
   const [testEventId, setTestEventId] = useState(51_100)
   const [completedLanternOwlId, setTestLanternOwlId] = useState<number | null>(null)
-  const [testSnowActive, setTestSnowActive] = useState(testMode === 'snow-fade')
+  const [testSnowActive, setTestSnowActive] = useState(testMode === 'snow-fade' || testMode === 'snow-drifts')
   const elementsScene = useElementsTest(testMode === 'elements')
   useRevealTest(testMode === 'reveal')
   useHorizonTest(testMode === 'horizon')
@@ -343,6 +344,31 @@ function App() {
     url.searchParams.delete('entry')
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
   }, [entryMode])
+
+  // ?test=snow-drifts: mature drifts under the moon, 45 s of snowfall, then a
+  // thaw at 30x so the banks settle away within the minute after.
+  // &drifts=deep (any test): start with deep drifts, e.g. for lantern footprints.
+  useEffect(() => {
+    const deep = new URLSearchParams(window.location.search).get('drifts') === 'deep'
+    if (testMode !== 'snow-drifts' && !deep) return
+    if (testMode === 'snow-drifts') snowTest.thawSpeed = 30
+    let stopTimer = 0
+    const beginCycle = () => {
+      buildMatureDrifts(window.innerHeight)
+      if (testMode !== 'snow-drifts') return
+      setTestSnowActive(true)
+      worldClock.clearTimeout(stopTimer)
+      stopTimer = worldClock.setTimeout(() => setTestSnowActive(false), 45_000)
+    }
+    const firstTimer = worldClock.setTimeout(beginCycle, 400)
+    const cycleTimer = testMode === 'snow-drifts' ? worldClock.setInterval(beginCycle, 130_000) : 0
+    return () => {
+      snowTest.thawSpeed = 1
+      worldClock.clearTimeout(firstTimer)
+      worldClock.clearTimeout(stopTimer)
+      if (cycleTimer) worldClock.clearInterval(cycleTimer)
+    }
+  }, [testMode])
 
   useEffect(() => {
     if (testMode !== 'snow-fade') return
@@ -1000,7 +1026,7 @@ function App() {
     ? { moon: true, storm: false, fireflies: false }
     : testMode === 'storm'
       ? { moon: true, storm: true, fireflies: false }
-    : testMode === 'moon-veil' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons'
+    : testMode === 'moon-veil' || testMode === 'snow-drifts' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons'
       ? { moon: true, storm: false, fireflies: false }
     : testMode === 'train' || testMode === 'lantern'
       ? { moon: true, storm: testMode === 'lantern' && (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike'), fireflies: false }
@@ -1015,7 +1041,7 @@ function App() {
     ? elementsScene
     : testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'lotus' || testMode === 'storm'
     ? 'rain'
-    : testMode === 'snow-fade'
+    : testMode === 'snow-fade' || testMode === 'snow-drifts'
       ? (testSnowActive ? 'snow' : 'calm')
       : testMode === 'lantern'
         ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike' ? 'rain' : 'calm'))

@@ -6,6 +6,7 @@ import { loadPitchAudioAsset, SNOW_WIND_FILE } from '../audio/audioAssets'
 import { fireflySignal } from '../world/fireflySignal'
 import { lightningGroundStrikeSignal } from '../world/lightningSignal'
 import { ensureWorld, pitchWorld, snowSurfaceYAtIndex, stormSignal } from '../world/worldState'
+import { driftCapAt as sharedDriftCapAt, driftPattern, snowDepthCeiling } from '../world/snowDrifts'
 import { realClock, worldClock } from '../world/worldClock'
 
 type Flake = {
@@ -186,20 +187,9 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
     let snowfallTarget = 0.78
     let currentSnowfallMix = activeRef.current ? 1 : 0
     let nextSnowfallShift = worldClock.now() + 12000
-    const driftPatternPhase = Math.random() * Math.PI * 2
-
-    let snowDepthCeiling = Math.min(52, Math.max(28, height * 0.06))
-
-    const driftCapAt = (index: number, windShift = 0) => {
-      const sample = index - windShift
-      const broad = Math.sin(sample * 0.040 + driftPatternPhase) * 0.46
-      const middle = Math.sin(sample * 0.083 + driftPatternPhase * 1.43 + 1.15) * 0.28
-      const long = Math.sin(sample * 0.018 + driftPatternPhase * 0.67 + 2.2) * 0.26
-      const shaped = Math.max(0, Math.min(1, 0.50 + broad + middle + long))
-      const soft = shaped * shaped * (3 - 2 * shaped)
-      return 7 + soft * (snowDepthCeiling - 7)
-    }
-
+    let snowCeiling = snowDepthCeiling(height)
+    const driftCapAt = (index: number, windShift = 0) => sharedDriftCapAt(index, snowCeiling, windShift)
+    const driftPatternPhase = driftPattern.phase
 
     // At most 128 tiny sprites (~512 KiB); never grow a cache per falling flake.
     const snowSprites = new Map<number, HTMLCanvasElement>()
@@ -237,7 +227,7 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
     const resetCanvas = () => {
       width = window.innerWidth
       height = window.innerHeight
-      snowDepthCeiling = Math.min(52, Math.max(28, height * 0.06))
+      snowCeiling = snowDepthCeiling(height)
       surface.resize(width, height)
 
       const count = Math.min(230, Math.max(85, Math.floor((width * height) / 7600)))
