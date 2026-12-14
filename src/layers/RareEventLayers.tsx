@@ -901,12 +901,24 @@ function drawDistantStorm(ctx: CanvasRenderingContext2D, width: number, height: 
 
   if (reveal > 0.002) {
     drawDistantLandscape(ctx, width, height, reveal * fade)
-    const rainCurtain = ctx.createLinearGradient(width * 0.58, height * 0.50, width * 0.58, height * 0.76)
-    rainCurtain.addColorStop(0, `rgba(138,153,165,${0.018 * reveal})`)
+    // A soft-edged curtain of rain under the storm: a stretched glow, not a
+    // box, so it has no edges of its own when the flash lights it.
+    const curtainX = width * (0.53 + seededFrac(id * 7.4) * 0.14) + width * 0.075
+    const curtainY = height * 0.56
+    const across = width * 0.085
+    const tall = height * 0.17
+    ctx.save()
+    ctx.translate(curtainX, curtainY)
+    ctx.scale(1, tall / across)
+    const rainCurtain = ctx.createRadialGradient(0, 0, 0, 0, 0, across)
+    rainCurtain.addColorStop(0, `rgba(138,153,165,${0.02 * reveal})`)
+    rainCurtain.addColorStop(0.6, `rgba(138,153,165,${0.009 * reveal})`)
     rainCurtain.addColorStop(1, 'rgba(138,153,165,0)')
     ctx.fillStyle = rainCurtain
-    const curtainX = width * (0.53 + seededFrac(id * 7.4) * 0.14)
-    ctx.fillRect(curtainX, height * 0.50, width * 0.15, height * 0.27)
+    ctx.beginPath()
+    ctx.arc(0, 0, across, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
   }
 }
 
