@@ -31,7 +31,7 @@ All shipped audio now has a recorded source. The files are renamed rather than r
 ## UFO (owl abduction) — ElevenLabs (2026-12-14)
 
 - Source: four sounds generated through the ElevenLabs API (`/v1/sound-generation`, the owner's paid plan, commercial use allowed), one take each. The prompts are in `C:/DevAssets/audio/elevenlabs-2026-12-14-tqw/GENERATION-LOG.md`, and the masters are in the same folder.
-- Shipped derivative: `public/audio/ufo-el-v1.mp3` (11.5 s, 44.1 kHz mono, 128 kbps), a sprite. Offsets live in `UFO_SOUNDS` in `src/layers/RareEventLayers.tsx`: the hover hum 0 s (6.0 s, generated to loop, raised 28 dB and limited), the beam 6.4 s, zip away 9.25 s, zip back in 10.65 s.
+- Shipped derivative: `public/audio/ufo-el-v2.mp3` (11.6 s, 44.1 kHz mono, 128 kbps), a sprite. Offsets live in `UFO_SOUNDS` in `src/layers/RareEventLayers.tsx`: the hover hum 0 s (6.0 s, generated to loop, raised 28 dB and limited), the beam 6.4 s, zip away 9.25 s, and zip back in 10.65 s. The zip back in is the zip away reversed: the generated `ufo-zip-in.mp3` ended in a coin-like ping and is not used.
 
 ## Owl — v3, ElevenLabs (2026-12-14)
 

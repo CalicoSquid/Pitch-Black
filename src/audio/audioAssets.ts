@@ -46,7 +46,7 @@ export function loadPitchAudioAsset(audioCtx: AudioContext, fileName: string) {
 export const OWL_CALL_FILE = 'owl-el-v2.mp3'
 
 /** The abduction craft's sounds, a sprite like the owl's (offsets in RareEventLayers' UFO_SOUNDS). */
-export const UFO_SOUND_FILE = 'ufo-el-v1.mp3'
+export const UFO_SOUND_FILE = 'ufo-el-v2.mp3'
 
 /** Ember fire bed, loaded only when a fire is actually burning. */
 export const EMBER_FIRE_FILE = 'ember-fire-loop.mp3'

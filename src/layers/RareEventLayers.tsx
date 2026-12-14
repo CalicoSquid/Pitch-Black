@@ -969,7 +969,7 @@ const UFO_SOUNDS = {
   hum: { offset: 0, duration: 6.0, gain: 0.16 },
   beam: { offset: 6.4, duration: 2.45, gain: 0.2 },
   away: { offset: 9.25, duration: 1.0, gain: 0.22 },
-  in: { offset: 10.65, duration: 0.82, gain: 0.2 },
+  in: { offset: 10.65, duration: 0.9, gain: 0.22 },
 } as const satisfies Record<string, SpriteSound>
 type UfoSound = keyof typeof UFO_SOUNDS
 
