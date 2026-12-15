@@ -200,6 +200,7 @@ export function StormLayer({
   groundStrikeChance = 0.42,
   forceFirstGroundStrikeAfterMs,
   depthRevealEventId = 0,
+  dryStrike = null,
 }: {
   active: boolean
   scene: Scene
@@ -207,6 +208,8 @@ export function StormLayer({
   groundStrikeChance?: number
   forceFirstGroundStrikeAfterMs?: number
   depthRevealEventId?: number
+  /** One lightning strike out of a clearing (or empty) sky, at x (share of the width). */
+  dryStrike?: { id: number; x: number } | null
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const activeRef = useRef(active)
@@ -216,6 +219,7 @@ export function StormLayer({
   const groundStrikeChanceRef = useRef(groundStrikeChance)
   const forceFirstGroundStrikeAfterMsRef = useRef(forceFirstGroundStrikeAfterMs)
   const depthRevealEventIdRef = useRef(depthRevealEventId)
+  const dryStrikeRef = useRef(dryStrike)
   const rumbleRef = useRef<{
     ctx: AudioContext
     deepGain: GainNode
@@ -254,6 +258,10 @@ export function StormLayer({
   useEffect(() => {
     depthRevealEventIdRef.current = depthRevealEventId
   }, [depthRevealEventId])
+
+  useEffect(() => {
+    dryStrikeRef.current = dryStrike
+  }, [dryStrike])
 
   useEffect(() => {
     if (!active || !soundOn) {
@@ -406,6 +414,7 @@ export function StormLayer({
     let forcedVisualUntil = -1
     let nextNaturalDepthReveal = worldClock.now() + between(42_000, 88_000)
     let lastDepthRevealEventId = depthRevealEventIdRef.current
+    let lastDryStrikeId = dryStrikeRef.current?.id ?? 0
     let boltUntil = -1
     let boltPaths: BoltPath[] = []
     // Far strikes (on the range, or inside the cloud) are hidden by the land;
@@ -449,16 +458,20 @@ export function StormLayer({
       const gain = audioCtx.createGain()
       const startTime = audioCtx.currentTime + delay
 
+      // Snow swallows thunder: duller, softer, a little slower.
+      const muffled = sceneRef.current === 'snow'
+      const level = muffled ? gainValue * 0.78 : gainValue
+      const speed = muffled ? rate * 0.965 : rate
       source.buffer = buffer
-      source.playbackRate.value = rate
+      source.playbackRate.value = speed
       lowpass.type = 'lowpass'
-      lowpass.frequency.value = cutoff
+      lowpass.frequency.value = muffled ? cutoff * 0.42 : cutoff
       lowpass.Q.value = 0.22
 
       gain.gain.setValueAtTime(0.0001, startTime)
-      gain.gain.linearRampToValueAtTime(gainValue, startTime + 0.08)
-      const tailStart = startTime + Math.max(0.5, buffer.duration / Math.max(0.1, rate) - 0.55)
-      gain.gain.setValueAtTime(gainValue, tailStart)
+      gain.gain.linearRampToValueAtTime(level, startTime + 0.08)
+      const tailStart = startTime + Math.max(0.5, buffer.duration / Math.max(0.1, speed) - 0.55)
+      gain.gain.setValueAtTime(level, tailStart)
       gain.gain.linearRampToValueAtTime(0.0001, tailStart + 0.50)
 
       source.connect(lowpass).connect(gain).connect(getPitchAudioTransientOutput(audioCtx))
@@ -573,6 +586,18 @@ export function StormLayer({
           pitchWorld.ember[i] = Math.max(pitchWorld.ember[i], (0.88 + strength * 0.24) * heat)
           pitchWorld.char[i] = Math.max(pitchWorld.char[i], (0.10 + strength * 0.24) * heat)
         }
+      } else if (strikeScene === 'calm') {
+        // A dry strike, out of a clearing sky: nothing here to put it out, so
+        // the fire it lights is free to take hold and burn for a while.
+        for (let offset = -8; offset <= 8; offset++) {
+          const i = idx + offset
+          if (i <= 1 || i >= pitchWorld.ember.length - 2) continue
+          const falloff = Math.max(0, 1 - Math.abs(offset) / 9)
+          const heat = Math.pow(falloff, 1.2)
+          pitchWorld.water[i] = Math.max(0, pitchWorld.water[i] - (0.9 + strength * 0.6) * heat)
+          pitchWorld.ember[i] = Math.max(pitchWorld.ember[i], (0.95 + strength * 0.25) * heat)
+          pitchWorld.char[i] = Math.max(pitchWorld.char[i], (0.14 + strength * 0.30) * heat)
+        }
       } else if (strikeScene === 'ember') {
         for (let offset = -3; offset <= 3; offset++) {
           const i = idx + offset
@@ -584,7 +609,7 @@ export function StormLayer({
       }
 
       publishLightningGroundStrike(idx, x, strength, strikeScene)
-      if (strikeScene === 'snow' || strikeScene === 'rain') {
+      if (strikeScene === 'snow' || strikeScene === 'rain' || strikeScene === 'calm') {
         // This is the stronger semantic event: the strike has actually seeded
         // the persistent ember field, rather than merely touching terrain.
         publishLightningIgnition(idx, x, strength, strikeScene)
@@ -609,8 +634,8 @@ export function StormLayer({
       if (soundOnRef.current) distantThunder(true)
     }
 
-    const strike = (time: number) => {
-      let targetX = width * (0.14 + Math.random() * 0.72)
+    const strike = (time: number, forcedX?: number) => {
+      let targetX = forcedX ?? width * (0.14 + Math.random() * 0.72)
       const forcedDelay = forceFirstGroundStrikeAfterMsRef.current
       const forceGroundNow = !forcedGroundStrikeDone
         && typeof forcedDelay === 'number'
@@ -621,7 +646,7 @@ export function StormLayer({
         targetX = Math.max(width * 0.04, Math.min(width * 0.96, ambientLanternSignal.x + ambientLanternSignal.direction * width * 0.1))
       }
       const suppressNaturalGroundBeforeForced = typeof forcedDelay === 'number' && forcedDelay >= 0 && !forcedGroundStrikeDone
-      const grounded = thunderTest === 'close'
+      const grounded = thunderTest === 'close' || forcedX !== undefined
         ? true
         : forceGroundNow
           ? true
@@ -750,6 +775,15 @@ export function StormLayer({
       const blend = 1 - Math.exp(-dt / tau)
       stormMix += (target - stormMix) * blend
 
+      const requestedDryStrike = dryStrikeRef.current
+      if (requestedDryStrike && requestedDryStrike.id !== lastDryStrikeId) {
+        lastDryStrikeId = requestedDryStrike.id
+        // Out of a clearing sky there is no cloud to hold the light: show the
+        // flash and the bolt on their own for a moment.
+        strike(time, width * Math.max(0.06, Math.min(0.94, requestedDryStrike.x)))
+        forcedVisualUntil = time + 520
+      }
+
       const requestedDepthReveal = depthRevealEventIdRef.current
       if (requestedDepthReveal !== lastDepthRevealEventId) {
         lastDepthRevealEventId = requestedDepthReveal
@@ -762,6 +796,11 @@ export function StormLayer({
       const revealFinished = depthRevealStarted < 0 || time - depthRevealStarted > 460
       const fullyIdle = !activeRef.current && stormMix < 0.002 && time > boltUntil && revealFinished
       if (fullyIdle) {
+        if (!canvasCleared) {
+          // A lone strike out of a clear sky leaves its last frame behind otherwise.
+          ctx.clearRect(0, 0, width, height)
+          canvasCleared = true
+        }
         stormSignal.mix = 0
         stormSignal.wind = 0
         stormSignal.flash = 0

@@ -10,6 +10,7 @@ import {
   isClearSky,
   isHeroKind,
   isNotable,
+  isStormy,
   lifeFitsPhase,
   RARE_DURATION,
   rareFitsPhase,
@@ -82,13 +83,14 @@ function eventPhaseForManualWorld(scene: Scene, stormActive: boolean): AlivePhas
 }
 
 function sceneForAlivePhase(phase: AlivePhase): Scene {
-  if (phase === 'rain' || phase === 'storm') return 'rain'
-  if (phase === 'snow') return 'snow'
+  // Sleet is rain with the snow's wet flakes in it (App adds the flakes).
+  if (phase === 'rain' || phase === 'storm' || phase === 'sleet') return 'rain'
+  if (phase === 'snow' || phase === 'thundersnow') return 'snow'
   return 'calm'
 }
 
 function layersForAlivePhase(phase: AlivePhase): LayerState {
-  return { moon: true, storm: phase === 'storm', fireflies: false }
+  return { moon: true, storm: isStormy(phase), fireflies: false }
 }
 
 export function useAliveWorld({
@@ -106,6 +108,8 @@ export function useAliveWorld({
   const [eventFireflies, setEventFireflies] = useState(false)
   const [moonHalo, setMoonHalo] = useState(false)
   const [skyEvent, setSkyEvent] = useState<AliveSkyEvent | null>(null)
+  // A dry front's lightning, landing in this world (x: share of the width).
+  const [dryStrike, setDryStrike] = useState<{ id: number; x: number } | null>(null)
   const [aliveLayers, setAliveLayers] = useState<LayerState>(EMPTY_ALIVE_LAYERS)
   const [rareEvents, setRareEvents] = useState<RareEventState[]>([])
   const [ambientLifeEvents, setAmbientLifeEvents] = useState<AmbientLifeEvent[]>([])
@@ -325,7 +329,7 @@ export function useAliveWorld({
         setEventFireflies(false)
         setScene(sceneForAlivePhase(segment.phase))
       }
-      patchAliveLayers({ storm: segment.phase === 'storm', fireflies: false })
+      patchAliveLayers({ storm: isStormy(segment.phase), fireflies: false })
     }
 
     // Show one planned moment, if this screen can. Anything it can't show is
@@ -353,6 +357,13 @@ export function useAliveWorld({
       }
 
       if (now - event.at > LATE_TOLERANCE) return
+
+      if (event.type === 'sky' && event.sky.kind === 'dry-strike') {
+        // Weather, not a sighting: it lands whatever else is on screen, but
+        // only in the world's own weather, not under a sky someone picked.
+        if (autonomousRef.current) setDryStrike({ id: event.id, x: (event.sky.startX ?? 50) / 100 })
+        return
+      }
 
       if (event.type === 'meteor') {
         // Cloud you picked hides them; a hero sighting has the sky to itself.
@@ -527,6 +538,7 @@ export function useAliveWorld({
     eventFireflies,
     moonHalo,
     skyEvent,
+    dryStrike,
     aliveLayers,
     rareEvents,
     completeRareEvent,

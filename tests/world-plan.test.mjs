@@ -77,8 +77,50 @@ test('weather covers every moment with no gaps, following the phase chain', () =
     phases.add(next.phase)
     segment = next
   }
-  assert.deepEqual([...phases].sort(), ['calm', 'clearing', 'cold-front', 'rain', 'rain-front', 'snow', 'storm'])
+  for (const phase of ['calm', 'clearing', 'cold-front', 'rain', 'rain-front', 'snow', 'storm']) assert.ok(phases.has(phase), phase)
+  for (const phase of phases) assert.ok(['calm', 'clearing', 'cold-front', 'rain', 'rain-front', 'sleet', 'snow', 'storm', 'thundersnow'].includes(phase), phase)
   assert.equal(plan.weatherAt(EPOCH - HOUR).index, 0, 'times before the world began read as its first moment')
+})
+
+test('weather sometimes turns, thunders in the snow, or strikes ahead of the rain', () => {
+  let tides = 0
+  let turned = 0
+  let thundersnow = 0
+  let strikes = 0
+  for (const seed of [3, 17, 404, 9001]) {
+    const plan = createWorldPlan({ seed, epoch: EPOCH })
+    let segment = plan.weatherAt(EPOCH)
+    let sawSleet = false
+    while (segment.endsAt < EPOCH + 30 * DAY) {
+      if (segment.phase === 'rain-front' || segment.phase === 'cold-front') tides += 1
+      if (segment.phase === 'sleet') {
+        turned += 1
+        sawSleet = true
+        // Sleet always sits between rain and snow.
+        assert.ok(['rain', 'snow'].includes(segment.previousPhase), `sleet after ${segment.previousPhase}`)
+        assert.ok(['rain', 'snow'].includes(segment.nextPhase) && segment.nextPhase !== segment.previousPhase, `sleet before ${segment.nextPhase}`)
+      }
+      if (segment.phase === 'thundersnow') {
+        thundersnow += 1
+        assert.equal(segment.previousPhase, 'snow')
+        assert.equal(segment.nextPhase, 'snow')
+      }
+      if (segment.strike) {
+        strikes += 1
+        assert.equal(segment.phase, 'rain-front', 'lightning lands before the rain')
+        assert.ok(segment.strike.at > segment.startsAt && segment.strike.at < segment.endsAt)
+        assert.ok(segment.endsAt - segment.startsAt >= 3.5 * MINUTE, 'a dry front gives the fire time to take')
+        const event = plan.eventsBetween(segment.strike.at - 1, segment.strike.at + 1).find((e) => e.type === 'sky' && e.sky.kind === 'dry-strike')
+        assert.ok(event, 'the strike is a planned moment')
+      }
+      segment = plan.weatherAt(segment.endsAt)
+    }
+    assert.ok(sawSleet, `seed ${seed}: a month holds some sleet`)
+  }
+  // About a fifth of weather turns; thundersnow and dry fronts are rarer.
+  assert.ok(turned / tides > 0.1 && turned / tides < 0.3, `turned ${turned}/${tides}`)
+  assert.ok(thundersnow > 0 && thundersnow / tides < 0.1, `thundersnow ${thundersnow}/${tides}`)
+  assert.ok(strikes / tides > 0.08 && strikes / tides < 0.25, `dry fronts ${strikes}/${tides}`)
 })
 
 test('every event happens in weather that suits it, and nothing overlaps that should not', () => {

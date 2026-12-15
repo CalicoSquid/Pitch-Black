@@ -292,10 +292,14 @@ export function drawTerrain(
   // The body brightens toward the tallest crest, so banks read as banks and
   // the hollows between them stay dim.
   const bodyTop = Math.min(top, bottom - 10)
+  // Wet snow is slush: greyer and duller than a dry bank.
+  const slush = Math.min(1, Math.max(0, wet)) * 0.55
+  const dull = 1 - slush * 0.45
+  const tone = (r: number, g: number, b: number) => `${Math.round(r - slush * (r - 176))}, ${Math.round(g - slush * (g - 182))}, ${Math.round(b - slush * (b - 186))}`
   const body = ctx.createLinearGradient(0, bodyTop, 0, bottom + 2)
-  body.addColorStop(0, `rgba(234, 240, 246, ${0.25 * shine})`)
-  body.addColorStop(0.5, `rgba(214, 224, 233, ${0.14 * shine})`)
-  body.addColorStop(1, `rgba(160, 176, 190, ${0.045 * shine})`)
+  body.addColorStop(0, `rgba(${tone(234, 240, 246)}, ${0.25 * shine * dull})`)
+  body.addColorStop(0.5, `rgba(${tone(214, 224, 233)}, ${0.14 * shine * dull})`)
+  body.addColorStop(1, `rgba(${tone(160, 176, 190)}, ${0.045 * shine * dull})`)
   ctx.fillStyle = body
   ctx.fill()
 

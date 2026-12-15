@@ -66,7 +66,8 @@ function Airplane({ event }: { event: AmbientLifeEvent }) {
 }
 
 function weatherVisibility(phase?: AlivePhase) {
-  if (phase === 'storm') return 0
+  if (phase === 'storm' || phase === 'thundersnow') return 0
+  if (phase === 'sleet') return 0.66
   if (phase === 'rain') return 0.62
   if (phase === 'rain-front') return 0.76
   if (phase === 'snow') return 0.88
@@ -77,6 +78,8 @@ function weatherVisibility(phase?: AlivePhase) {
 
 function lanternWeatherVisibility(phase?: AlivePhase) {
   if (phase === 'storm') return 0.56
+  if (phase === 'thundersnow') return 0.7
+  if (phase === 'sleet') return 0.74
   if (phase === 'rain') return 0.70
   if (phase === 'rain-front') return 0.82
   if (phase === 'snow') return 0.90

@@ -82,12 +82,14 @@ function getSnowNoiseBuffer(audioCtx: AudioContext) {
 }
 
 
-export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean; speed: number; active: boolean; alive: boolean }) {
+export function SnowScene({ soundOn, speed, active, alive, sleet = false }: { soundOn: boolean; speed: number; active: boolean; alive: boolean; sleet?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const activeRef = useRef(active)
   const aliveRef = useRef(alive)
   const soundOnRef = useRef(soundOn)
   const speedRef = useRef(speed)
+  // Sleet: wet snow in with the rain, falling fast and melting where it lands.
+  const sleetRef = useRef(sleet)
   const audioReadyNonce = usePitchAudioReadyNonce()
   const [audioTail, setAudioTail] = useState(active)
   const audioEnabled = soundOn && (active || audioTail)
@@ -105,6 +107,10 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
   useEffect(() => {
     speedRef.current = speed
   }, [speed])
+
+  useEffect(() => {
+    sleetRef.current = sleet
+  }, [sleet])
 
   useEffect(() => {
     if (!audioEnabled) return
@@ -292,7 +298,7 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
 
         // Fresh burns protect their little crater from immediately being ironed
         // flat by the normal snow diffusion. As heat/char fades, snow can heal it.
-        const scarMemory = Math.min(0.92, pitchWorld.ember[i] * 0.48 + pitchWorld.char[i] * 0.92)
+        const scarMemory = Math.min(0.92, pitchWorld.ember[i] * 0.48 + pitchWorld.char[i] * 0.4)
         drifts[i] = smoothed * (1 - scarMemory) + copy[i] * scarMemory
 
         const rightSlope = drifts[i] - drifts[i + 1]
@@ -460,7 +466,8 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
 
           // Hot/scorched ground resists fresh powder. Once the scar cools, snow
           // gradually wins and buries the history naturally.
-          const heatMemory = Math.min(1, pitchWorld.ember[i] * 0.74 + pitchWorld.char[i] * 0.82)
+          // (A cold scar only slows it a little: it lasts long after the heat.)
+          const heatMemory = Math.min(1, pitchWorld.ember[i] * 0.9 + pitchWorld.char[i] * 0.3)
           const thermalBlock = Math.max(0.05, 1 - heatMemory)
           const roomFactor = Math.max(0.18, Math.min(1, room / Math.max(1, cap * 0.58)))
           const amount = baseAmount * bankShape * shelter * snowfallIntensity * roomFactor * thermalBlock
@@ -553,11 +560,11 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
       return sprite
     }
 
-    const drawFlake = (f: Flake) => {
+    const drawFlake = (f: Flake, size = 16) => {
       ctx.save()
       ctx.translate(f.x, f.y)
       ctx.rotate(f.rotation)
-      ctx.drawImage(f.sprite, -8, -8, 16, 16)
+      ctx.drawImage(f.sprite, -size / 2, -size / 2, size, size)
       ctx.restore()
     }
 
@@ -621,7 +628,8 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
       }
       wasActive = nowActive
 
-      const targetMix = nowActive ? 1 : 0
+      const sleeting = sleetRef.current
+      const targetMix = nowActive ? (sleeting ? 0.62 : 1) : 0
       const transitionTau = aliveRef.current
         ? (nowActive ? aliveRiseTau : aliveFallTau)
         : 520
@@ -714,7 +722,7 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
         const sway = Math.sin(simTime * 0.00028 + f.phase + f.y * 0.009) * f.drift
         const motionStep = motionScale * frameScale
         f.x += (f.vx + sway + activeWind * (0.12 + f.depth * 0.48)) * motionStep
-        f.y += (f.vy + verticalWind) * motionStep
+        f.y += (f.vy + verticalWind) * motionStep * (sleeting ? 2.1 : 1)
         f.rotation += (f.spin + activeWind * 0.0006) * motionStep
 
         if (f.x < -24) f.x = width + 24
@@ -769,16 +777,19 @@ export function SnowScene({ soundOn, speed, active, alive }: { soundOn: boolean;
         }
 
         if (f.y >= floor) {
-          if (localHeat < 0.16) settle(f)
+          if (localHeat < 0.16 && !sleeting) settle(f)
           flakes[i] = createFlake(false)
           continue
         }
 
-        drawFlake(f)
+        // Wet sleet flakes are small, clumped crystals, not open stars.
+        drawFlake(f, sleeting ? 9 : 16)
       }
 
-      depositWorldSnow(dt, simTime, snowfallMix)
+      // Sleet barely lies: a thin wet skin at most, and nothing freezes yet.
+      depositWorldSnow(dt, simTime, sleeting ? snowfallMix * 0.1 : snowfallMix)
       freezeCarry += dt
+      if (freezeCarry >= 48 && sleeting) freezeCarry = 0
       if (freezeCarry >= 48) {
         updateFreeze(Math.min(82, freezeCarry), snowfallMix)
         freezeCarry = 0

@@ -109,12 +109,18 @@ function cycleBounds(time) {
   return [first.startsAt, last.endsAt]
 }
 
-/** Could snow from a recent fall still be on the ground? (The deepest thaws within about 42 minutes.) */
-function snowLyingAt(time) {
+/**
+ * Could the ground still carry something from earlier? Snow from a recent fall
+ * (the deepest thaws within about 42 minutes), or the scar of a fire: a dry
+ * front's strike leaves one for about 35 minutes, a storm's for about 12.
+ */
+function groundMarkedAt(time) {
   for (let t = time - 45 * MINUTE; t <= time; t += MINUTE) {
-    if (plan.weatherAt(t).phase === 'snow') return true
+    const phase = plan.weatherAt(t).phase
+    if (phase === 'snow' || phase === 'thundersnow') return true
+    if ((phase === 'storm' || phase === 'sleet') && time - t <= 15 * MINUTE) return true
   }
-  return false
+  return plan.eventsBetween(time - 40 * MINUTE, time).some((event) => event.type === 'sky' && event.sky.kind === 'dry-strike')
 }
 
 function slices() {
@@ -124,11 +130,11 @@ function slices() {
     const target = from + (k * duration) / workers
     let at = target
     if (args.split === 'cycles') {
-      // A slice starts on bare ground, so don't cut while snow could be lying.
+      // A slice starts on bare ground, so don't cut while snow or a scar could be lying.
       const [start, end] = cycleBounds(target)
       const near = target - start <= end - target ? start : end
       const far = near === start ? end : start
-      at = snowLyingAt(near) && !snowLyingAt(far) ? far : near
+      at = groundMarkedAt(near) && !groundMarkedAt(far) ? far : near
     }
     const frame = Math.round((at - from) / FRAME)
     if (frame > FPS * 60 && frame < totalFrames - FPS * 60) cuts.add(frame)
@@ -145,7 +151,7 @@ function slices() {
 const SAMPLES_PER_FRAME = 1600 // 48 kHz / 30 fps
 
 function quietAt(time) {
-  if (plan.weatherAt(time).phase === 'storm' || plan.weatherAt(time + 8_000).phase === 'storm') return false
+  if (world.isStormy(plan.weatherAt(time).phase) || world.isStormy(plan.weatherAt(time + 8_000).phase)) return false
   return plan.worldAt(time).active.length === 0 && plan.eventsBetween(time, time + 8_000).length === 0
 }
 

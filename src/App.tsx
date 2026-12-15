@@ -36,7 +36,7 @@ import { EmberScene } from './scenes/EmberScene'
 import { RainScene } from './scenes/RainScene'
 import { SnowScene } from './scenes/SnowScene'
 import { WorldBaseScene } from './scenes/WorldBaseScene'
-import { saveWorld } from './world/worldState'
+import { pitchWorld, saveWorld } from './world/worldState'
 import { ClockDisplay } from './ui/ClockDisplay'
 import { SleepTimerDialog } from './ui/SleepTimerDialog'
 import { MorningCardDialog } from './ui/MorningCard'
@@ -47,6 +47,7 @@ import { SunriseLayer } from './sunrise/SunriseLayer'
 import { useSunriseAlarm } from './sunrise/useSunriseAlarm'
 import { realClock, worldClock } from './world/worldClock'
 import { buildMatureDrifts, snowTest } from './world/snowDrifts'
+import { useWeatherTest } from './ui/useWeatherTest'
 import { owlPerch } from './world/distantLandscape'
 import { useShowerNote } from './ui/useShowerNote'
 import { recording, recordingSound } from './recordMode'
@@ -69,7 +70,7 @@ function isOwlEvent(kind: string) {
   return kind === 'owl' || kind === 'owl-army' || kind === 'owl-ufo'
 }
 
-type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons' | 'great-meteor' | 'fireballs' | 'owl-eyes' | 'impossible-star' | 'distant-storm' | 'snow-drifts'
+type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons' | 'great-meteor' | 'fireballs' | 'owl-eyes' | 'impossible-star' | 'distant-storm' | 'snow-drifts' | 'weather'
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
@@ -100,8 +101,11 @@ function isUntouchedOldOpening(saved: Partial<PitchPreferences>) {
 function readVisualTestMode(): VisualTestMode | null {
   if (typeof window === 'undefined') return null
   const test = new URLSearchParams(window.location.search).get('test')
-  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' || test === 'great-meteor' || test === 'fireballs' || test === 'owl-eyes' || test === 'impossible-star' || test === 'distant-storm' || test === 'snow-drifts' ? test : null
+  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' || test === 'great-meteor' || test === 'fireballs' || test === 'owl-eyes' || test === 'impossible-star' || test === 'distant-storm' || test === 'snow-drifts' || test === 'weather' ? test : null
 }
+
+/** ?test=weather: the thaw runs faster once a sequence lets the snow go. */
+const setTestThawSpeed = (speed: number) => { snowTest.thawSpeed = speed }
 
 type OwlEyesStim = 'balloon' | 'meteor' | 'flash' | 'idle'
 const OWL_EYES_STIMS: readonly OwlEyesStim[] = ['balloon', 'meteor', 'flash', 'idle']
@@ -208,6 +212,8 @@ const SKY_WORDS: Record<AlivePhase, string> = {
   clearing: 'clearing',
   'cold-front': 'snow coming',
   snow: 'snow',
+  sleet: 'sleet',
+  thundersnow: 'thundersnow',
 }
 
 function formatSleepRemaining(milliseconds: number) {
@@ -293,6 +299,13 @@ function App() {
   const [completedLanternOwlId, setTestLanternOwlId] = useState<number | null>(null)
   const [testSnowActive, setTestSnowActive] = useState(testMode === 'snow-fade' || testMode === 'snow-drifts')
   const elementsScene = useElementsTest(testMode === 'elements')
+  const weatherTest = useWeatherTest(testMode === 'weather', setTestThawSpeed)
+  useEffect(() => {
+    if (testMode !== 'weather') return
+    // Lets a review script read the ground (snow, water, ice, fire, char).
+    ;(window as Window & { __tqwWorld?: unknown }).__tqwWorld = pitchWorld
+    return () => { snowTest.thawSpeed = 1 }
+  }, [testMode])
   useRevealTest(testMode === 'reveal')
   useHorizonTest(testMode === 'horizon')
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null)
@@ -309,6 +322,7 @@ function App() {
     eventFireflies,
     moonHalo,
     skyEvent,
+    dryStrike: aliveDryStrike,
     aliveLayers,
     rareEvents: aliveRareEvents,
     completeRareEvent: completeAliveRareEvent,
@@ -1024,6 +1038,8 @@ function App() {
     : layers
   const displayLayers: LayerState = testMode === 'fog'
     ? { moon: true, storm: false, fireflies: false }
+    : testMode === 'weather'
+      ? { moon: true, storm: weatherTest.storm, fireflies: false }
     : testMode === 'storm'
       ? { moon: true, storm: true, fireflies: false }
     : testMode === 'moon-veil' || testMode === 'snow-drifts' || testMode === 'land' || testMode === 'elements' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons'
@@ -1039,6 +1055,8 @@ function App() {
       : normalDisplayLayers
   const displayScene: Scene = testMode === 'elements'
     ? elementsScene
+    : testMode === 'weather'
+      ? weatherTest.scene
     : testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'lotus' || testMode === 'storm'
     ? 'rain'
     : testMode === 'snow-fade' || testMode === 'snow-drifts'
@@ -1125,6 +1143,7 @@ function App() {
       }
     : null
   const sleepTimerActive = sleepTimerEndAt !== null
+  const sleetOn = testMode === 'weather' ? weatherTest.sleet : aliveRuntimeOn && alivePhase === 'sleet'
   const blackoutActive = !aliveRuntimeOn && displayScene === 'black' && !showClock && !displayLayers.moon && !displayLayers.storm && !displayLayers.fireflies
   const moon = useMoon()
   // The sky chip says what the sky is doing: this world's weather, or the scene picked.
@@ -1248,14 +1267,16 @@ function App() {
           ))}
           {testFogEvent && <RareGroundEventLayer key={`test-fog-${testFogEvent.id}`} event={testFogEvent} />}
           <SnowScene
-            active={displayScene === 'snow'}
-            alive={testMode === 'snow-fade' ? !testSnowActive : aliveRuntimeOn}
+            active={displayScene === 'snow' || sleetOn}
+            sleet={sleetOn}
+            alive={testMode === 'snow-fade' ? !testSnowActive : aliveRuntimeOn || testMode === 'weather'}
             soundOn={soundOn}
             speed={testMode === 'snow-fade' ? (testSnowActive ? 0.87 : 1) : aliveRuntimeOn ? weatherSpeed : 1}
           />
           <RainScene
             active={displayScene === 'rain'}
-            alive={aliveRuntimeOn}
+            sleet={sleetOn}
+            alive={aliveRuntimeOn || testMode === 'weather'}
             soundOn={soundOn}
             speed={aliveRuntimeOn ? weatherSpeed : 1}
             audioTest={testMode === 'rain' ? 'steady' : testMode === 'heavy-rain' ? 'heavy' : undefined}
@@ -1263,7 +1284,7 @@ function App() {
           <EmberScene
             active={displayScene === 'ember'}
             rainActive={displayScene === 'rain'}
-            snowActive={displayScene === 'snow'}
+            snowActive={displayScene === 'snow' || sleetOn}
             speed={1}
             soundOn={soundOn}
             visible={displayScene !== 'black'}
@@ -1281,9 +1302,10 @@ function App() {
           active={displayLayers.storm}
           scene={displayScene}
           soundOn={soundOn}
-          groundStrikeChance={testMode === 'lantern' && (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike') ? 0 : aliveRuntimeOn ? 0.14 : 0.42}
+          groundStrikeChance={testMode === 'lantern' && (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike') ? 0 : testMode === 'weather' ? 0.22 : aliveRuntimeOn ? (displayScene === 'snow' ? 0.08 : 0.14) : 0.42}
           forceFirstGroundStrikeAfterMs={testMode === 'lantern' && lanternTest.reaction === 'strike' ? 40_000 : testMode === 'lantern' && lanternTest.reaction === 'lightning' ? 22_000 : undefined}
           depthRevealEventId={owlEyesStim === 'flash' && owlEyesFlashId === testEventId ? testEventId : worldEventsActive && skyEvent?.kind === 'depth-flash' ? skyEvent.id : 0}
+          dryStrike={testMode === 'weather' ? weatherTest.strike : worldEventsActive ? aliveDryStrike : null}
         />
         <AliveAmbience
           active={aliveRuntimeOn || testMode === 'train' || testMode === 'owl' || testMode === 'night' || testMode === 'rain' || testMode === 'heavy-rain'}

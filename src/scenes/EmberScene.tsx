@@ -10,11 +10,19 @@ import {
   saveWorld,
   snowSurfaceYAtIndex,
   standingWaterSurfaceY,
+  stormSignal,
   worldResetSignal,
   worldIndexAt,
 } from '../world/worldState'
 import { realClock, worldClock } from '../world/worldClock'
 import { fbm2D } from '../world/distantLandscape'
+
+// A weather-lit fire, in 60 Hz frames: a patch burns for a minute or so, its
+// coals fade over two or three, and the scar it leaves lasts about half an hour.
+const FUEL_BURN = 0.00017
+const FUEL_REGROWTH = 1 / 2400
+const COAL_FADE = 0.99964
+const SCAR_FADE = 0.0000074
 
 export function EmberScene({
   speed,
@@ -105,11 +113,18 @@ export function EmberScene({
     const smoke: Array<{ x: number; y: number; vx: number; vy: number; life: number; size: number }> = []
     // Embers lifting off the flames into the dark.
     const motes: Array<{ x: number; y: number; vx: number; vy: number; life: number; size: number; seed: number }> = []
+    // Pale ash lifting off a cold scar.
+    const ash: Array<{ x: number; y: number; vx: number; vy: number; life: number; seed: number }> = []
     let lastLightningVersion = lightningGroundStrikeSignal.version
     let lastWorldResetVersion = worldResetSignal.version
 
     let fire = pitchWorld.ember
     let residue = pitchWorld.char
+    // What a weather-lit fire can feed on: patches of ground with bare gaps
+    // between them, so a fire takes one patch and stops at its edge.
+    const fuelPhase = Math.random() * 1000
+    let fuel = new Float32Array(0)
+    let fuelCap = new Float32Array(0)
     let fireSnapshot = new Float32Array(fire.length)
 
     let audioCtx: AudioContext | null = null
@@ -120,6 +135,13 @@ export function EmberScene({
     let fireFilter: BiquadFilterNode | null = null
     let fireSource: AudioBufferSourceNode | null = null
     let fireStopTimer = 0
+    // A weather-lit fire that has burned out still leaves its scar for a
+    // while; the crackle stops with the last of the heat.
+    let fireIsLive = true
+    let hissSource: AudioBufferSourceNode | null = null
+    let hissGain: GainNode | null = null
+    let hissFilter: BiquadFilterNode | null = null
+    let hissLevel = 0
     let lastFireLevelNode: GainNode | null = null
     let lastFireLevel = Number.NaN
     let fireRecording: { ctx: AudioContext | null; buffer: AudioBuffer | null; failed: boolean } = {
@@ -168,7 +190,7 @@ export function EmberScene({
       }
       fireStopTimer = realClock.setTimeout(() => {
         fireStopTimer = 0
-        if (fireSource !== source || (hasIgnited && soundOnRef.current)) return
+        if (fireSource !== source || (hasIgnited && fireIsLive && soundOnRef.current)) return
         try { source.stop() } catch { /* already stopped */ }
         disconnectFire(source, filter, gain)
       }, Math.max(260, fadeSeconds * 2800))
@@ -255,8 +277,61 @@ export function EmberScene({
       source.start()
     }
 
+    /** Rain or snow on a fire: a soft hiss of steam that rises with the cooling. */
+    const syncHiss = (target: number) => {
+      const ac = soundOnRef.current ? ensureAudio() : null
+      if (!ac || target < 0.0004) {
+        if (hissSource && hissGain && audioCtx) {
+          const source = hissSource
+          const filter = hissFilter
+          const gain = hissGain
+          hissSource = null
+          hissGain = null
+          hissFilter = null
+          gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.6)
+          try { source.stop(audioCtx.currentTime + 3) } catch { /* already stopped */ }
+          source.onended = () => {
+            try { source.disconnect() } catch { /* harmless */ }
+            try { filter?.disconnect() } catch { /* harmless */ }
+            try { gain.disconnect() } catch { /* harmless */ }
+          }
+        }
+        hissLevel = 0
+        return
+      }
+      if (!hissSource) {
+        const buffer = ac.createBuffer(1, Math.floor(ac.sampleRate * 3), ac.sampleRate)
+        const data = buffer.getChannelData(0)
+        let flutter = 0
+        for (let i = 0; i < data.length; i++) {
+          // White noise, swelling and sputtering the way steam does.
+          flutter = flutter * 0.9996 + (Math.random() - 0.5) * 0.0016
+          const sputter = 0.55 + Math.max(-0.45, Math.min(0.45, flutter * 14))
+          data[i] = (Math.random() * 2 - 1) * sputter
+        }
+        const source = ac.createBufferSource()
+        const filter = ac.createBiquadFilter()
+        const gain = ac.createGain()
+        source.buffer = buffer
+        source.loop = true
+        filter.type = 'bandpass'
+        filter.frequency.value = 5200
+        filter.Q.value = 0.7
+        gain.gain.value = 0
+        source.connect(filter).connect(gain).connect(getPitchAudioOutput(ac))
+        source.start(ac.currentTime, Math.random() * 3)
+        hissSource = source
+        hissFilter = filter
+        hissGain = gain
+      }
+      if (hissGain && Math.abs(target - hissLevel) > 0.0004) {
+        setContinuousAudioTarget(hissGain.gain, target, ac.currentTime, 0.5)
+        hissLevel = target
+      }
+    }
+
     const syncFireSound = () => {
-      if (!soundOnRef.current || !hasIgnited) {
+      if (!soundOnRef.current || !hasIgnited || !fireIsLive) {
         stopFireSound()
         return
       }
@@ -332,6 +407,17 @@ export function EmberScene({
     const seeded = (i: number) => {
       const n = Math.sin(i * 12.9898 + 78.233) * 43758.5453
       return n - Math.floor(n)
+    }
+
+    const ensureFuel = () => {
+      if (fuel.length === fire.length) return
+      fuelCap = new Float32Array(fire.length)
+      for (let i = 0; i < fuelCap.length; i++) {
+        const stand = fbm2D(i * 0.034, fuelPhase, 61.7) * 0.5 + 0.5
+        const tuft = fbm2D(i * 0.21, fuelPhase, 17.9) * 0.5 + 0.5
+        fuelCap[i] = Math.max(0, Math.min(1, (stand - 0.47) / 0.2)) * (0.7 + tuft * 0.3)
+      }
+      fuel = Float32Array.from(fuelCap)
     }
 
     const ensureFields = () => {
@@ -447,6 +533,15 @@ export function EmberScene({
       const signal = lightningGroundStrikeSignal
       if (signal.version === lastLightningVersion) return
       lastLightningVersion = signal.version
+      if (signal.scene !== 'ember' && signal.scene !== 'black') {
+        // Where lightning lands there is always something to catch.
+        ensureFields()
+        ensureFuel()
+        for (let offset = -4; offset <= 4; offset++) {
+          const i = signal.index + offset
+          if (i > 0 && i < fuel.length - 1) fuel[i] = Math.max(fuel[i], 0.55 + 0.25 * (1 - Math.abs(offset) / 5))
+        }
+      }
 
       if (signal.scene === 'snow') {
         hasIgnited = true
@@ -461,6 +556,12 @@ export function EmberScene({
         // The Storm layer already preserves Ember's established strike heat.
         // This only guarantees the persistent fire simulation is awake.
         hasIgnited = true
+      } else if (signal.scene === 'calm') {
+        hasIgnited = true
+        spawnSmoke(signal.index, 0.40 + signal.strength * 0.22)
+        for (let i = 0; i < 12; i++) {
+          spawnSpark(signal.index + Math.floor((Math.random() - 0.5) * 6), 0.95 + signal.strength * 0.25)
+        }
       } else if (signal.scene === 'rain') {
         hasIgnited = true
         spawnLightningSteam(signal.index, 1.10 + signal.strength * 0.72)
@@ -628,6 +729,104 @@ export function EmberScene({
         }
       }
 
+      // A fire the weather lit (lightning, a falling star) burns where it
+      // landed: it creeps through the patch of ground it can feed on, burns
+      // down to coals and goes out, and the weather can fight it as it goes.
+      // Only the Ember scene's own meteor still sweeps the whole world.
+      const localFire = !activeRef.current && !emberPurgeActive
+      if (localFire) {
+        ensureFuel()
+        const perSecond = scaled / 60
+        const wind = stormSignal.wind * stormSignal.mix
+        const ground = pitchWorld.wetness
+        let cooledTotal = 0
+        if (impactAge < 4.2) {
+          for (let offset = -3; offset <= 3; offset++) {
+            const idx = impactIndex + offset
+            if (idx <= 0 || idx >= previous.length - 1) continue
+            previous[idx] = Math.max(previous[idx], 0.5 * Math.max(0, 1 - Math.abs(offset) / 4))
+          }
+        }
+        for (let i = 1; i < previous.length - 1; i++) {
+          let heat = previous[i]
+          const snow = pitchWorld.drifts[i]
+          // How hard this spot is to burn: lying snow, a soaked surface, a puddle.
+          const damp = Math.min(1, snow * 0.07 + ground * 0.75 + Math.min(1, pitchWorld.water[i] / 2.5) * 0.5)
+          // Burned ground only grows back once it is cold and the scar has gone.
+          if (heat === 0 && residue[i] < 0.05) fuel[i] = Math.min(fuelCap[i], fuel[i] + FUEL_REGROWTH * perSecond)
+
+          if (heat < 0.012) {
+            heat = 0
+            // Catching from a burning neighbour: the front creeps a cell at a
+            // time, faster downwind, and stalls on bare or wet ground.
+            const left = previous[i - 1]
+            const right = previous[i + 1]
+            const push = left * (1 + Math.max(0, wind) * 0.5) + right * (1 + Math.max(0, -wind) * 0.5)
+            if (push > 0.2 && fuel[i] > 0.12) {
+              const chance = 0.016 * scaled * push * fuel[i]
+                * Math.max(0, 1 - damp * 1.25) * (1 - rainMix * 0.96) * (1 - snowMix * 0.85)
+              if (Math.random() < chance) heat = 0.16
+            }
+          } else {
+            const burning = fuel[i] > 0.04
+            if (burning) fuel[i] = Math.max(0, fuel[i] - FUEL_BURN * scaled * (0.4 + heat))
+            // Flames stand while there is fuel, sag as it runs out and under
+            // weather; the coals that are left fade over a couple of minutes.
+            const shape = 0.85 + 0.3 * seeded(i * 3.7)
+            const smother = (1 - damp * 0.88) * (1 - rainMix * 0.55) * (1 - snowMix * 0.42)
+            const target = burning ? (0.26 + 0.62 * Math.min(1, fuel[i] * 1.6)) * shape * smother : 0
+            if (target > heat) heat += (target - heat) * Math.min(1, 0.03 * scaled)
+            else if (burning) heat += (target - heat) * Math.min(1, 0.018 * scaled)
+            else heat *= Math.pow(COAL_FADE, scaled)
+
+            // Rain and snow cool it directly too, with steam where they hit.
+            const cooling = (rainMix * 0.0006 + snowMix * 0.00028) * scaled * (0.7 + seeded(i * 5) * 0.6)
+            if (cooling > 0) {
+              const cooled = Math.min(heat, cooling)
+              heat -= cooled
+              cooledTotal += cooled / scaled
+              if (Math.random() < Math.min(0.3, cooled * 70)) spawnSteam(i, 0.18 + cooled * 60)
+            }
+            if (heat < 0.012) heat = 0
+          }
+
+          fire[i] = heat
+          totalHeat += heat
+          if (heat > maxHeat) maxHeat = heat
+
+          if (heat > 0.04) {
+            residue[i] = Math.min(1, residue[i] + heat * 0.0011 * scaled)
+            const melt = Math.min(pitchWorld.drifts[i], heat * 0.03 * scaled)
+            if (melt > 0) {
+              pitchWorld.drifts[i] -= melt
+              // Snow melted by the fire mostly goes up as steam; the rest runs off.
+              pitchWorld.water[i] = Math.min(9, pitchWorld.water[i] + melt * 0.025)
+              if (Math.random() < Math.min(0.4, melt * 0.6)) spawnSteam(i, melt * 0.9)
+            }
+            const thaw = Math.min(pitchWorld.ice[i] || 0, heat * 0.014 * scaled)
+            if (thaw > 0) pitchWorld.ice[i] -= thaw
+            const evap = Math.min(pitchWorld.water[i], heat * 0.05 * scaled)
+            if (evap > 0) {
+              pitchWorld.water[i] -= evap
+              if (Math.random() < Math.min(0.3, 0.05 + evap * 1.6)) spawnSteam(i, evap * 1.8)
+            }
+            if (heat > 0.34 && Math.random() < 0.016 * scaled) spawnSpark(i, heat)
+            if (heat > 0.62 && Math.random() < 0.002 * scaled) spawnSpark(i, heat, 2 + Math.floor(Math.random() * 3))
+            if (heat > 0.18 && Math.random() < 0.009 * scaled) spawnSmoke(i, heat)
+          }
+          if (heat > 0.004 && heat <= 0.04 && residue[i] > 0.2 && Math.random() < 0.0035 * scaled) {
+            // The last of the coals still sends up a thread of smoke.
+            spawnSmoke(i, 0.16 + residue[i] * 0.2)
+          }
+
+          // The scar outlasts the fire by half an hour or so. Rain darkens and
+          // slowly washes it; snow only covers it.
+          const wash = SCAR_FADE + rainMix * SCAR_FADE * 1.6
+          residue[i] = Math.max(0, residue[i] - wash * scaled)
+          if (residue[i] > maxResidue) maxResidue = residue[i]
+        }
+        syncHiss(soundOnRef.current ? Math.min(0.022, cooledTotal * 0.35) : 0)
+      } else {
       for (let i = 1; i < previous.length - 1; i++) {
         const here = previous[i]
         const neighbor = Math.max(previous[i - 1], previous[i + 1])
@@ -720,9 +919,11 @@ export function EmberScene({
           }
         }
       }
+      }
 
       pitchWorld.ember = fire
       pitchWorld.char = residue
+      fireIsLive = !localFire || maxHeat > 0
 
       const heatCoverage = Math.min(1, totalHeat / Math.max(1, fire.length * 0.20))
 
@@ -747,7 +948,7 @@ export function EmberScene({
           pitchWorld.wetness = 0
           emberPurgeActive = false
         }
-      } else {
+      } else if (!localFire) {
         pitchWorld.wetness = Math.max(0, pitchWorld.wetness - 0.0005 * scaled * Math.max(0.15, 1 - rainMix))
       }
 
@@ -757,6 +958,7 @@ export function EmberScene({
       // genuinely put Ember to sleep once every visible/fuel-bearing trace is gone.
       if (!emberPurgeActive && impactAge >= 4.2 && maxHeat < 0.008 && maxResidue < 0.03) {
         hasIgnited = false
+        syncHiss(0)
         for (let i = 0; i < fire.length; i++) {
           if (fire[i] < 0.008) fire[i] = 0
           if (residue[i] < 0.03) residue[i] = 0
@@ -770,7 +972,8 @@ export function EmberScene({
       }
 
       if (fireGain && audioCtx) {
-        const level = soundOnRef.current ? Math.min(0.085, 0.018 + totalHeat / fire.length * 0.18) : 0
+        const floor = localFire ? Math.min(0.018, totalHeat * 0.004) : 0.018
+        const level = soundOnRef.current ? Math.min(0.085, floor + totalHeat / fire.length * 0.18) : 0
         if (fireGain !== lastFireLevelNode) {
           lastFireLevelNode = fireGain
           lastFireLevel = Number.NaN
@@ -885,6 +1088,104 @@ export function EmberScene({
     }
 
     /**
+     * What a fire leaves behind, drawn for a black screen: the faint line of
+     * the ground burned through, pale ash catching the moonlight, and soot on
+     * whatever snow lies at its edges. It warms to a dull red where coals are
+     * still alive, greys as it cools, and is buried by snow that settles on it.
+     */
+    const drawScar = (t: number, dtScale: number) => {
+      const n = residue.length
+      const wind = stormSignal.wind * stormSignal.mix
+      for (let i = 1; i < n - 1; i++) {
+        const char = residue[i]
+        const nearScar = Math.max(char, residue[i - 1], residue[i + 1])
+        if (nearScar < 0.04) continue
+        const snow = pitchWorld.drifts[i]
+        const x0 = i * CELL
+        const ground = groundSurfaceYAtIndex(i, height)
+        // Snow deeper than a few pixels hides the scar beneath it.
+        const bare = Math.max(0, Math.min(1, 1 - (snow - 1.5) / 3))
+        const vis = char * bare
+        if (vis > 0.03) {
+          const base = ground - snow
+          const warm = Math.min(1, fire[i] * 5)
+          // The faint line of the ground is burned through here.
+          ctx.fillStyle = `rgba(3, 2, 2, ${Math.min(0.75, vis * 0.9).toFixed(3)})`
+          ctx.fillRect(x0 - 0.5, base - 2, CELL + 1, 4)
+
+          // Ash lies in drifts and smudges, not evenly.
+          const clump = fbm2D(i * 0.19, 7.7, 29.1) * 0.5 + 0.5
+          if (clump > 0.42) {
+            const a = vis * (clump - 0.42) * 0.16
+            ctx.fillStyle = `rgba(${Math.round(150 + warm * 50)}, ${Math.round(146 - warm * 50)}, ${Math.round(140 - warm * 80)}, ${a.toFixed(3)})`
+            ctx.beginPath()
+            ctx.ellipse(x0 + CELL * 0.5, base - 0.7, CELL * (0.6 + clump * 0.7), 1 + clump * 0.9, 0, 0, Math.PI * 2)
+            ctx.fill()
+          }
+          for (let k = 0; k < 4; k++) {
+            if (seeded(i * 7.1 + k * 1.37) > 0.2 + vis * 0.75) continue
+            const x = x0 + seeded(i * 3.3 + k * 2.9) * CELL
+            const y = base - 0.6 - seeded(i * 1.9 + k * 4.1) * 2.2
+            const size = 0.7 + seeded(i * 5.7 + k) * 0.9
+            const alpha = vis * (0.09 + seeded(i * 2.3 + k * 3.1) * 0.12)
+            ctx.fillStyle = `rgba(${Math.round(150 + warm * 60)}, ${Math.round(146 - warm * 60)}, ${Math.round(140 - warm * 90)}, ${alpha.toFixed(3)})`
+            ctx.fillRect(x, y, size, size * 0.7)
+          }
+
+          // Burnt stubble: thin stalks with the moon on their tips, tallest
+          // where the ground was thickest, leaning the way the wind left them.
+          const growth = fuelCap.length === n ? fuelCap[i] : 0.6
+          for (let k = 0; k < 2; k++) {
+            const r = seeded(i * 9.7 + k * 3.3)
+            if (r > 0.25 + growth * 0.6) continue
+            const x = x0 + seeded(i * 4.4 + k * 6.1) * CELL
+            const tall = (1.6 + seeded(i * 2.7 + k) * 4.6) * (0.5 + growth * 0.7) * Math.min(1, vis * 2.2)
+            if (tall < 1) continue
+            const lean = (seeded(i * 1.3 + k * 8.9) - 0.5) * 1.6 + wind * 0.5
+            ctx.strokeStyle = `rgba(112, 106, 100, ${(vis * 0.30).toFixed(3)})`
+            ctx.lineWidth = 0.7
+            ctx.beginPath()
+            ctx.moveTo(x, base)
+            ctx.lineTo(x + lean, base - tall)
+            ctx.stroke()
+            ctx.fillStyle = `rgba(170, 166, 160, ${(vis * 0.22).toFixed(3)})`
+            ctx.fillRect(x + lean - 0.4, base - tall - 0.4, 0.9, 0.9)
+          }
+
+          // Now and then a fleck of ash lifts off on the air.
+          if (ash.length < 40 && Math.random() < (0.0008 + Math.abs(wind) * 0.004) * vis * dtScale) {
+            ash.push({ x: x0 + Math.random() * CELL, y: base - 1, vx: (Math.random() - 0.5) * 0.12 + wind * 0.35, vy: -(0.06 + Math.random() * 0.12), life: 1, seed: Math.random() * 100 })
+          }
+        }
+        if (snow > 1.2) {
+          // Soot settles on the snow beside the burn, thinning away from it.
+          const soot = nearScar * Math.min(1, snow / 5)
+          const top = snowSurfaceYAtIndex(i, height)
+          for (let k = 0; k < 3; k++) {
+            if (seeded(i * 4.7 + k * 2.21) > soot * 1.2) continue
+            const x = x0 + seeded(i * 6.1 + k * 1.7) * CELL
+            const y = top + 0.4 + seeded(i * 8.3 + k * 0.9) * Math.min(5, snow * 0.4)
+            ctx.fillStyle = `rgba(24, 20, 18, ${Math.min(0.55, soot * (0.25 + seeded(i + k * 9.1) * 0.3)).toFixed(3)})`
+            ctx.fillRect(x, y, 1.1, 0.9)
+          }
+        }
+      }
+
+      let write = 0
+      for (const fleck of ash) {
+        fleck.x += (fleck.vx + fbm2D(t * 0.4, fleck.seed, 8.8) * 0.08) * dtScale
+        fleck.y += fleck.vy * dtScale
+        fleck.vy *= 1 - 0.005 * dtScale
+        fleck.life -= (0.006 + rainMix * 0.03) * dtScale
+        if (fleck.life <= 0) continue
+        ctx.fillStyle = `rgba(176, 172, 166, ${(Math.sin(Math.PI * fleck.life) * 0.22).toFixed(3)})`
+        ctx.fillRect(fleck.x, fleck.y, 1, 0.8)
+        ash[write++] = fleck
+      }
+      ash.length = write
+    }
+
+    /**
      * The fire, drawn for a black screen: a warm glow pooled on the ground,
      * irregular tongues of flame that sway and lick and part, embers lifting
      * into the dark, and patchy coals where it has burned down. Additive light
@@ -894,8 +1195,12 @@ export function EmberScene({
       const n = fire.length
       if (n < 3) return
 
+      const local = !activeRef.current && !emberPurgeActive
+      if (local) drawScar(t, dt / 16.67)
+
       // Burned ground: a dark scorch under everything.
       for (let i = 1; i < n - 1; i += 2) {
+        if (local) break
         const char = residue[i]
         if (char < 0.05) continue
         const x = Math.min(width, i * CELL)
@@ -913,7 +1218,8 @@ export function EmberScene({
       for (let i = 1; i < n - 1; i += 3) {
         const heat = fire[i]
         const char = residue[i]
-        const warmth = heat + Math.max(0, char - 0.1) * 0.3
+        // Out in the world only the live fire lights the ground; a cooling scar doesn't glow.
+        const warmth = local ? heat : heat + Math.max(0, char - 0.1) * 0.3
         if (warmth < 0.02) continue
         front += Math.max(0, heat - char * 0.18)
         const x = Math.min(width, i * CELL)
@@ -938,7 +1244,8 @@ export function EmberScene({
         const heat = fire[i]
         if (char < 0.1 || heat > 0.3) continue
         const vein = fbm2D(i * 0.21, t * 0.12, 33.3) * 0.5 + 0.5
-        const glow = char * (0.12 + Math.max(0, vein - 0.3) * 1.8)
+        // Coals go out with the heat that is left, not with the scar.
+        const glow = (local ? Math.min(char, heat * 4) : char) * (0.12 + Math.max(0, vein - 0.3) * 1.8)
         if (glow < 0.03 || seeded(i * 5.3) < 0.3) continue
         const x = Math.min(width, i * CELL) + (seeded(i * 13) - 0.5) * 9
         const size = 0.6 + seeded(i * 2.9) * 1.1
@@ -957,7 +1264,8 @@ export function EmberScene({
         const x = (k + seeded(k * 3.1) * 0.9) * spacing + drift
         const { heat, char, surface } = heatAtX(x)
         // Smouldering ground still throws up the odd small flame.
-        const live = Math.max(heat - char * 0.18, char > 0.2 ? char * 0.09 : 0)
+        const smoulder = char > 0.2 ? (local ? Math.min(heat * 0.8, char * 0.09) : char * 0.09) : 0
+        const live = Math.max(heat - char * 0.18, smoulder)
         if (live < 0.02) continue
         // Flames gather in clumps with gaps between, which drift slowly along.
         const clump = fbm2D(x * 0.018 + 3.1, t * 0.12, 4.4) * 0.5 + 0.5
@@ -1108,7 +1416,9 @@ export function EmberScene({
         if (render) {
           ctx.beginPath()
           ctx.ellipse(plume.x, plume.y, plume.size, plume.size * 0.58, 0, 0, Math.PI * 2)
-          ctx.fillStyle = `rgba(70, 62, 58, ${plume.life * 0.040})`
+          // Under rain the smoke goes pale: more steam than smoke.
+          const pale = Math.min(1, rainMix * 1.2 + snowMix * 0.5)
+          ctx.fillStyle = `rgba(${Math.round(70 + pale * 100)}, ${Math.round(62 + pale * 110)}, ${Math.round(58 + pale * 118)}, ${(plume.life * (0.040 + pale * 0.022)).toFixed(4)})`
           ctx.fill()
         }
         smoke[smokeWrite++] = plume
@@ -1125,9 +1435,15 @@ export function EmberScene({
       const dt = Math.min(34, time - last)
       last = time
 
-      const transitionBlend = 1 - Math.exp(-dt / 900)
-      rainMix += ((rainActiveRef.current ? 1 : 0) - rainMix) * transitionBlend
-      snowMix += ((snowActiveRef.current ? 1 : 0) - snowMix) * transitionBlend
+      // The Ember scene's own takeover answers the weather at once; a fire out
+      // in the world feels rain and snow build up and ease off, as they fall.
+      const takeover = activeRef.current || emberPurgeActive
+      const rainTarget = rainActiveRef.current ? 1 : 0
+      const snowTarget = snowActiveRef.current ? 1 : 0
+      const rainTau = takeover ? 900 : rainTarget > rainMix ? 7000 : 14000
+      const snowTau = takeover ? 900 : snowTarget > snowMix ? 16000 : 20000
+      rainMix += (rainTarget - rainMix) * (1 - Math.exp(-dt / rainTau))
+      snowMix += (snowTarget - snowMix) * (1 - Math.exp(-dt / snowTau))
 
       const isActive = activeRef.current
       if (isActive && !wasActive) beginMeteor(time)
@@ -1171,7 +1487,9 @@ export function EmberScene({
 
       // The meteor/impact needs display-rate motion. Persistent fire/char is a
       // slower organic surface and remains visually smooth at ~30 Hz.
-      const render = visibleRef.current && (highMotion || time - lastVisualFrame >= 30)
+      // A cold scar barely changes: repaint it a few times a second, not 30.
+      const quietScar = fire.every((heat) => heat === 0) && sparks.length === 0 && steam.length === 0 && smoke.length === 0 && motes.length === 0 && ash.length === 0
+      const render = visibleRef.current && (highMotion || time - lastVisualFrame >= (quietScar ? 400 : 30))
       if (render) lastVisualFrame = time
       if (render) ctx.clearRect(0, 0, width, height)
       drawMeteor(time, render)
@@ -1201,6 +1519,10 @@ export function EmberScene({
       const endingFireGain = fireGain
       try { endingWhooshSource?.stop() } catch { /* already finished */ }
       try { endingFireSource?.stop() } catch { /* already finished */ }
+      try { hissSource?.stop() } catch { /* already finished */ }
+      try { hissSource?.disconnect() } catch { /* harmless */ }
+      try { hissFilter?.disconnect() } catch { /* harmless */ }
+      try { hissGain?.disconnect() } catch { /* harmless */ }
       disconnectWhoosh(endingWhooshSource, endingWhooshFilter, endingWhooshGain)
       disconnectFire(endingFireSource, endingFireFilter, endingFireGain)
     }

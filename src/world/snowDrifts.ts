@@ -53,14 +53,22 @@ export const THAW_HOLD_SECONDS = 150
  */
 export function thawDrifts(seconds: number) {
   const drifts = pitchWorld.drifts
+  const water = pitchWorld.water
   const dt = seconds * snowTest.thawSpeed
+  let melted = 0
   for (let i = 0; i < drifts.length; i++) {
     const depth = drifts[i]
     if (depth <= 0) continue
     const patchy = 0.5 + seeded(i * 3.17 + 0.4) * 1.0
     const rate = 0.0042 * patchy + depth / 640
-    drifts[i] = Math.max(0, depth - rate * dt)
+    const next = Math.max(0, depth - rate * dt)
+    // Some of it soaks in and some sinks away; the rest lies as meltwater,
+    // ready to freeze again if the cold comes back.
+    if (water.length === drifts.length) water[i] = Math.min(9, water[i] + (depth - next) * 0.035)
+    melted += depth - next
+    drifts[i] = next
   }
+  if (melted > 0) pitchWorld.wetness = Math.min(1, pitchWorld.wetness + melted * 0.000012)
 }
 
 /** Test only: fill the drifts to a mature snowfall at once. */

@@ -67,3 +67,8 @@ All shipped audio now has a recorded source. The files are renamed rather than r
 - Supplied master: `395322__zidzid__summer-dawn-birds-phoenix-arizona.wav` (44.1 kHz, 16-bit, stereo, 1:43). Recorded at summer dawn in a central Phoenix courtyard with natural birds and faint distant city/air-conditioning ambience.
 - Shipped derivative: `public/audio/summer-dawn-birds-phoenix-arizona.mp3`. The source is raised 5 dB, given a 6-second equal-power circular crossfade for a quiet repeat, resampled to 32 kHz stereo and encoded at 96 kbps. No synthetic bird calls are added.
 - Runtime use: the compressed file is primed when an audible sunrise is armed, but decoded PCM is deferred until the latter part of dawn. It fades in with sunrise progress and is released when the alarm lifecycle ends. The procedural chime remains the clearer wake-time cue.
+
+## Weather meetings — steam hiss and muffled thunder (2026-12-15)
+
+- Steam hiss (rain or snow on a fire): procedural, generated in the browser by `EmberScene` (white noise with a slow random sputter envelope through a 5.2 kHz band-pass). No recording or third-party source is involved.
+- Thundersnow: reuses the existing `thunder-distant.mp3` / `thunder-close.mp3` derivatives listed above, played duller in snow (low-pass at 0.42× the usual cutoff, 0.78× level, 0.965× speed). No new source.

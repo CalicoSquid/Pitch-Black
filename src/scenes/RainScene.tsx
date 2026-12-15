@@ -65,12 +65,17 @@ function smoothStep(value: number) {
   return t * t * (3 - 2 * t)
 }
 
-export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundOn: boolean; speed: number; active: boolean; alive: boolean; audioTest?: 'steady' | 'heavy' }) {
+export function RainScene({ soundOn, speed, active, alive, audioTest, sleet = false }: { soundOn: boolean; speed: number; active: boolean; alive: boolean; audioTest?: 'steady' | 'heavy'; sleet?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const activeRef = useRef(active)
   const aliveRef = useRef(alive)
   const soundOnRef = useRef(soundOn)
   const speedRef = useRef(speed)
+  // Sleet: lighter rain, with the snow scene's wet flakes falling in it.
+  const sleetRef = useRef(sleet)
+  useEffect(() => {
+    sleetRef.current = sleet
+  }, [sleet])
   const audioReadyNonce = usePitchAudioReadyNonce()
   const [audioTail, setAudioTail] = useState(active)
   const audioEnabled = soundOn && (active || audioTail)
@@ -251,7 +256,8 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
       }
 
       if (snowDepth > 1.2) {
-        const melt = (0.415 + drop.speed * 0.0317) * Math.max(1, speedRef.current * 0.78)
+        const melt = (0.415 + drop.speed * 0.0317) * Math.max(1, speedRef.current * 0.78) * (sleetRef.current ? 0.12 : 0.2)
+        pitchWorld.water[idx] = Math.min(9, pitchWorld.water[idx] + Math.min(snowDepth, melt) * 0.06)
         pitchWorld.drifts[idx] = Math.max(0, pitchWorld.drifts[idx] - melt)
         pitchWorld.drifts[idx - 1] = Math.max(0, pitchWorld.drifts[idx - 1] - melt * 0.38)
         pitchWorld.drifts[idx + 1] = Math.max(0, pitchWorld.drifts[idx + 1] - melt * 0.38)
@@ -573,7 +579,7 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
       }
       wasActive = nowActive
 
-      const targetMix = nowActive ? 1 : 0
+      const targetMix = nowActive ? (sleetRef.current ? 0.6 : 1) : 0
       const transitionTau = aliveRef.current
         ? (nowActive ? aliveRiseTau : aliveFallTau)
         : 520
@@ -665,14 +671,20 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
         materialCarry = 0
         materialFrame += 1
         const scaledDt = (materialDt / 16.67) * speedNow
-        const meltRate = (0.00390 + intensity * 0.00634) * scaledDt * rainDensity
+        // Banks slump to slush over a few minutes of rain; sleet, near freezing, barely melts them.
+        const meltRate = (0.00390 + intensity * 0.00634) * scaledDt * rainDensity * (sleetRef.current ? 0.08 : 0.17)
         driftSnapshot.set(pitchWorld.drifts)
         const copy = driftSnapshot
 
+        let meltedTotal = 0
         for (let i = 1; i < pitchWorld.drifts.length - 1; i++) {
           const channelNoise = 0.72 + ((Math.sin(i * 1.73 + simTime * 0.00017) + 1) * 0.34)
           const exposure = 0.75 + Math.max(0, copy[i] - (copy[i - 1] + copy[i + 1]) * 0.5) * 0.045
-          pitchWorld.drifts[i] = Math.max(0, pitchWorld.drifts[i] - meltRate * channelNoise * exposure)
+          const melted = Math.min(pitchWorld.drifts[i], meltRate * channelNoise * exposure)
+          pitchWorld.drifts[i] -= melted
+          // Rain on snow makes slush and runoff: the melt joins the puddles.
+          pitchWorld.water[i] = Math.min(9, pitchWorld.water[i] + melted * 0.06)
+          meltedTotal += melted
 
           if (materialFrame % 2 === 0) {
             const target = pitchWorld.drifts[i - 1] < pitchWorld.drifts[i + 1] ? i - 1 : i + 1
@@ -684,7 +696,8 @@ export function RainScene({ soundOn, speed, active, alive, audioTest }: { soundO
             }
           }
         }
-        pitchWorld.wetness = Math.min(1, pitchWorld.wetness + 0.00042 * scaledDt * rainDensity)
+        pitchWorld.wetness = Math.min(1, pitchWorld.wetness + 0.00042 * scaledDt * rainDensity + meltedTotal * 0.00002)
+        pitchWorld.waterLevel = Math.min(1.08, pitchWorld.waterLevel + meltedTotal * 0.00003)
         // A prolonged rain builds a visible shared water table across the low
         // ground. This is intentionally simple and scene-readable rather than
         // a literal fluid simulation.

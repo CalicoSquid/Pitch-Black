@@ -27,7 +27,7 @@
 import type { RareEventKind } from '../layers/RareEventLayers'
 import { radiantAt, SHOWER_BY_ID, showerAt, type ShowerId } from './meteorShowers'
 
-export type AlivePhase = 'calm' | 'rain-front' | 'rain' | 'storm' | 'clearing' | 'cold-front' | 'snow'
+export type AlivePhase = 'calm' | 'rain-front' | 'rain' | 'storm' | 'clearing' | 'cold-front' | 'snow' | 'sleet' | 'thundersnow'
 export type Tide = 'lively' | 'weather' | 'deep' | 'still'
 
 export type AmbientLifeEventKind = 'airplane' | 'train' | 'lantern'
@@ -51,7 +51,7 @@ export type AmbientLifeEvent = {
 
 export type AliveSkyEvent = {
   id: number
-  kind: 'shooting-star' | 'meteor-shower' | 'meteor-impact' | 'distant-flash' | 'depth-flash' | 'moon-veil'
+  kind: 'shooting-star' | 'meteor-shower' | 'meteor-impact' | 'distant-flash' | 'depth-flash' | 'moon-veil' | 'dry-strike'
   startX?: number
   startY?: number
   travelX?: number
@@ -86,6 +86,8 @@ export type WeatherSegment = {
   startsAt: number
   endsAt: number
   weatherSpeed: number
+  /** A dry front: lightning lands here (a share of the width) before the rain arrives. */
+  strike?: { at: number; x: number }
 }
 
 type Timed = { id: number; at: number; endsAt: number }
@@ -139,7 +141,12 @@ export function isVeryRare(event: PlannedEvent) {
 // scene (picking rain fixes only the weather; your world's events stay put).
 
 const CLEAR_SKY: ReadonlySet<AlivePhase> = new Set(['calm', 'clearing', 'cold-front', 'snow'])
-const WET_SKY: ReadonlySet<AlivePhase> = new Set(['rain', 'rain-front', 'cold-front'])
+const WET_SKY: ReadonlySet<AlivePhase> = new Set(['rain', 'rain-front', 'cold-front', 'sleet'])
+
+/** A thunderstorm, in rain or in snow: no sightings, no small moments. */
+export function isStormy(phase: AlivePhase) {
+  return phase === 'storm' || phase === 'thundersnow'
+}
 
 export function rareFitsPhase(kind: RareEventKind, phase: AlivePhase) {
   if (isHeroKind(kind)) return true
@@ -150,17 +157,18 @@ export function rareFitsPhase(kind: RareEventKind, phase: AlivePhase) {
 
 export function lifeFitsPhase(kind: AmbientLifeEventKind, phase: AlivePhase) {
   if (kind === 'airplane') return CLEAR_SKY.has(phase)
-  if (kind === 'train') return phase !== 'storm'
+  if (kind === 'train') return !isStormy(phase)
   return true
 }
 
 /** Clear enough for the moon's halo, fireflies and shooting stars. */
 export function isClearSky(phase: AlivePhase) {
-  return phase !== 'storm' && !WET_SKY.has(phase)
+  return !isStormy(phase) && !WET_SKY.has(phase)
 }
 
 export function skyFitsPhase(kind: AliveSkyEvent['kind'], phase: AlivePhase) {
-  if (phase === 'storm') return false
+  if (kind === 'dry-strike') return phase === 'rain-front'
+  if (isStormy(phase)) return false
   if (kind === 'moon-veil') return true
   if (kind === 'distant-flash' || kind === 'depth-flash') return WET_SKY.has(phase)
   return !WET_SKY.has(phase) // shooting stars, meteor showers, the impact
@@ -179,6 +187,9 @@ const Stream = {
   PhaseVeil: 8,
   Opening: 9,
   Shower: 10,
+  // Weather that turns, thundersnow, and dry fronts: their own stream, so
+  // they never move the rain and snow a world already had.
+  Turn: 11,
 } as const
 type Stream = typeof Stream[keyof typeof Stream]
 
@@ -225,6 +236,12 @@ const TIDE_LENGTH: Record<Tide, [number, number]> = {
   still: [10 * MINUTE, 20 * MINUTE],
 }
 const WEATHER_CHANCE = 0.55
+/** Of weather tides: how often rain turns to snow (or snow to rain) part-way. */
+const TURN_CHANCE = 0.2
+/** Of snowy tides that don't turn: thunder in the snow. */
+const THUNDERSNOW_CHANCE = 0.12
+/** Of rainy tides: a dry front, its lightning landing before the rain does. */
+const DRY_FRONT_CHANCE = 0.3
 /**
  * How many notable moments a cycle (about 80 minutes) holds: one to three, so
  * the owl, the train and the lantern each come by three or four times a night
@@ -315,23 +332,61 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
       if (endsAt > startsAt) out.push({ index: index * 16 + slot++, phase, startsAt, endsAt, weatherSpeed })
     }
     const rng = rngFor(seed, Stream.Weather, index)
+    const turn = rngFor(seed, Stream.Turn, index)
     let calmFrom = tides[0].startsAt
     for (const tide of tides) {
       if (tide.tide !== 'weather') continue
       push('calm', calmFrom, tide.startsAt)
       const snowy = rng.chance(0.42)
-      const front = tide.startsAt + (snowy ? rng.between(0.65, 1.25) : rng.between(0.55, 1.15)) * MINUTE
+      let front = tide.startsAt + (snowy ? rng.between(0.65, 1.25) : rng.between(0.55, 1.15)) * MINUTE
       const clearingFrom = tide.endsAt - rng.between(3, 7) * MINUTE
-      push(snowy ? 'cold-front' : 'rain-front', tide.startsAt, front)
+      // Now and then the weather turns part-way: snow to rain, or rain to
+      // snow, with a few minutes of sleet between.
+      const turns = turn.chance(TURN_CHANCE)
+      const turnAt = turn.between(0.4, 0.6)
+      const sleetLength = turn.between(2.5, 4.5) * MINUTE
+      const thundersnow = turn.chance(THUNDERSNOW_CHANCE)
+      const thundersnowLength = turn.between(5, 9) * MINUTE
+      const dryFront = turn.chance(DRY_FRONT_CHANCE)
+      const dryFrontLength = turn.between(3.5, 6) * MINUTE
+      const strikeAfter = turn.between(35, 80) * SECOND
+      const strikeX = turn.between(0.18, 0.82)
+      if (!snowy && dryFront && clearingFrom - tide.startsAt > dryFrontLength + 8 * MINUTE) {
+        // A dry front: lightning walks in ahead of the rain, and lands.
+        front = tide.startsAt + dryFrontLength
+        out.push({ index: index * 16 + slot++, phase: 'rain-front', startsAt: tide.startsAt, endsAt: front, weatherSpeed: 1, strike: { at: tide.startsAt + strikeAfter, x: strikeX } })
+      } else {
+        push(snowy ? 'cold-front' : 'rain-front', tide.startsAt, front)
+      }
+      const turnFrom = front + (clearingFrom - front) * turnAt
+      const canTurn = turns && clearingFrom - front > sleetLength + 8 * MINUTE
       if (snowy) {
-        push('snow', front, clearingFrom, rng.between(0.82, 1.02))
+        const snowSpeed = rng.between(0.82, 1.02)
+        if (canTurn) {
+          push('snow', front, turnFrom, snowSpeed)
+          push('sleet', turnFrom, turnFrom + sleetLength, 0.9)
+          push('rain', turnFrom + sleetLength, clearingFrom, 0.85)
+        } else if (thundersnow && clearingFrom - front > thundersnowLength + 6 * MINUTE) {
+          // Rarely, thunder in the snow: muffled, and a strike can leave a
+          // little fire burning in a crater in the drifts.
+          const from = front + (clearingFrom - front - thundersnowLength) * turnAt
+          push('snow', front, from, snowSpeed)
+          push('thundersnow', from, from + thundersnowLength, snowSpeed)
+          push('snow', from + thundersnowLength, clearingFrom, snowSpeed)
+        } else {
+          push('snow', front, clearingFrom, snowSpeed)
+        }
       } else {
         const rainSpeed = rng.between(0.78, 1.02)
         const storm = rng.chance(0.34)
         const stormLength = rng.between(6, 13) * MINUTE
         const stormSpeed = rng.between(0.98, 1.12)
-        // A storm needs some rain before it, so a short weather tide stays rain.
-        if (storm && clearingFrom - front > stormLength + 4 * MINUTE) {
+        if (canTurn) {
+          push('rain', front, turnFrom, rainSpeed)
+          push('sleet', turnFrom, turnFrom + sleetLength, 0.9)
+          push('snow', turnFrom + sleetLength, clearingFrom, 0.9)
+        } else if (storm && clearingFrom - front > stormLength + 4 * MINUTE) {
+          // A storm needs some rain before it, so a short weather tide stays rain.
           push('rain', front, clearingFrom - stormLength, rainSpeed)
           push('storm', clearingFrom - stormLength, clearingFrom, stormSpeed)
         } else {
@@ -458,7 +513,14 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     const airplane = rngFor(seed, Stream.Airplane, index)
     if (airplane.chance(AIRPLANE_CHANCE)) addLife(Stream.Airplane, 0, 'airplane', airplane, ['lively', 'still'])
 
-    // 6. A front rolling in dims the moon as it arrives.
+    // 6. A dry front's strike, before its rain.
+    for (const segment of weather) {
+      if (!segment.strike) continue
+      const { at, x } = segment.strike
+      events.push({ id: eventId(Stream.Turn, index, segment.index % 16), type: 'sky', sky: { kind: 'dry-strike', startX: x * 100 }, at, endsAt: at + 2 * SECOND })
+    }
+
+    // 7. A front rolling in dims the moon as it arrives.
     for (const segment of weather) {
       if (segment.phase !== 'rain-front' && segment.phase !== 'cold-front') continue
       const veil = rngFor(seed, Stream.PhaseVeil, segment.index)
@@ -571,7 +633,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
       const phase = (cycle.weather.find((w) => at < w.endsAt) ?? cycle.weather[cycle.weather.length - 1]).phase
       const id = eventId(Stream.Micro, cycle.index, slot)
       slot += 1
-      if (phase !== 'storm' && !busy(at)) {
+      if (!isStormy(phase) && !busy(at)) {
         if (WET_SKY.has(phase)) {
           const roll = rng.next()
           const sky: Omit<AliveSkyEvent, 'id'> = roll < 0.52
