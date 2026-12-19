@@ -24,6 +24,7 @@ export default defineConfig({
         blackScreenForSleep: resolve(process.cwd(), 'black-screen-for-sleep/index.html'),
         sleepTools: resolve(process.cwd(), 'sleep-tools/index.html'),
         sleepTimer: resolve(process.cwd(), 'sleep-timer/index.html'),
+        videos: resolve(process.cwd(), 'videos/index.html'),
       },
     },
   },

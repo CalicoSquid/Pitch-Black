@@ -50,7 +50,8 @@ test('sleep timer uses a dedicated alarm-style dialog with explicit start, statu
 })
 
 test('About owns the lightweight share action and remains independent of the app engine', async () => {
-  const about = await text('../about/index.html')
+  // The cookieless analytics beacon is the one script allowed; it boots nothing.
+  const about = (await text('../about/index.html')).replace('<script src="/cf-analytics.js" defer></script>', '')
   assert.match(about, /Share This Quiet World/)
   assert.match(about, /navigator\.share/)
   assert.doesNotMatch(about, /type=["']module["']/i)

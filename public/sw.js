@@ -1,4 +1,4 @@
-const CACHE_NAME = 'this-quiet-world-v1.69.0-sound-pass'
+const CACHE_NAME = 'this-quiet-world-v1.69.1-videos'
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -9,6 +9,7 @@ const APP_SHELL = [
   '/sleep-timer/',
   '/black-screen/',
   '/black-screen-for-sleep/',
+  '/videos/',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icon-192.png',
@@ -25,6 +26,7 @@ const STATIC_NAVIGATION_CACHE_KEYS = new Map([
   ['/sleep-timer/', '/sleep-timer/'],
   ['/black-screen/', '/black-screen/'],
   ['/black-screen-for-sleep/', '/black-screen-for-sleep/'],
+  ['/videos/', '/videos/'],
 ])
 
 // These machine-readable files must never be treated as SPA navigations.

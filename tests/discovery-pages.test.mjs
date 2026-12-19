@@ -14,6 +14,7 @@ test('About remains consolidated and discovery pages are static, canonical HTML 
     ['../black-screen-for-sleep/index.html', 'https://thisquiet.world/black-screen-for-sleep/', 'Black Screen for Sleep'],
     ['../sleep-tools/index.html', 'https://thisquiet.world/sleep-tools/', 'Free Sleep Tools — Black Screen, Rain Sounds, Sleep Timer & Night Clock'],
     ['../sleep-timer/index.html', 'https://thisquiet.world/sleep-timer/', 'Online Sleep Timer for Rain & Ambient Sounds'],
+    ['../videos/index.html', 'https://thisquiet.world/videos/', '12-Hour Black Screen Sleep Videos'],
   ]
   const titles = new Set()
   const descriptions = new Set()
@@ -21,7 +22,8 @@ test('About remains consolidated and discovery pages are static, canonical HTML 
     const html = await text(path)
     assert.match(html, new RegExp(`<link rel="canonical" href="${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`))
     assert.match(html, new RegExp(`<h1>${heading.replace('&', '&amp;')}`))
-    assert.doesNotMatch(html, /<script[^>]+(?:src=|type=["']module["'])/i, 'informational pages must not boot the app or audio engines')
+    // The cookieless analytics beacon is the one script allowed; it boots nothing.
+    assert.doesNotMatch(html.replace('<script src="/cf-analytics.js" defer></script>', ''), /<script[^>]+(?:src=|type=["']module["'])/i, 'informational pages must not boot the app or audio engines')
     assert.match(html, /type="application\/ld\+json"/)
     const title = html.match(/<title>([^<]+)<\/title>/)?.[1]
     const description = html.match(/<meta name="description" content="([^"]+)"/i)?.[1]
@@ -38,16 +40,16 @@ test('discovery links, sitemap, Vite entries and redirects all agree on canonica
     text('../rain-sounds/index.html'), text('../bedside-clock/index.html'), text('../sleep-tools/index.html'), text('../sleep-timer/index.html'),
     text('../black-screen/index.html'), text('../black-screen-for-sleep/index.html'), text('../src/App.tsx'),
   ])
-  const routes = ['/rain-sounds/', '/bedside-clock/', '/black-screen/', '/black-screen-for-sleep/', '/sleep-tools/', '/sleep-timer/']
+  const routes = ['/rain-sounds/', '/bedside-clock/', '/black-screen/', '/black-screen-for-sleep/', '/sleep-tools/', '/sleep-timer/', '/videos/']
   for (const route of routes) assert.ok(sitemap.includes(`https://thisquiet.world${route}`))
-  for (const route of ['/rain-sounds/', '/bedside-clock/', '/black-screen/', '/black-screen-for-sleep/', '/sleep-tools/', '/sleep-timer/']) {
+  for (const route of ['/rain-sounds/', '/bedside-clock/', '/black-screen/', '/black-screen-for-sleep/', '/sleep-tools/', '/sleep-timer/', '/videos/']) {
     assert.ok(about.includes(`href="${route}"`))
   }
-  for (const entry of ['rain-sounds/index.html', 'bedside-clock/index.html', 'black-screen/index.html', 'black-screen-for-sleep/index.html', 'sleep-tools/index.html', 'sleep-timer/index.html']) {
+  for (const entry of ['rain-sounds/index.html', 'bedside-clock/index.html', 'black-screen/index.html', 'black-screen-for-sleep/index.html', 'sleep-tools/index.html', 'sleep-timer/index.html', 'videos/index.html']) {
     assert.ok(vite.includes(`'${entry}'`))
   }
-  for (const route of ['/rain-sounds', '/bedside-clock', '/black-screen', '/black-screen-for-sleep', '/sleep-tools', '/sleep-timer']) assert.ok(netlify.includes(`from = "${route}"`))
-  for (const route of ['/black-screen/', '/black-screen-for-sleep/', '/rain-sounds/', '/bedside-clock/', '/sleep-timer/']) assert.ok(hub.includes(`href="${route}"`))
+  for (const route of ['/rain-sounds', '/bedside-clock', '/black-screen', '/black-screen-for-sleep', '/sleep-tools', '/sleep-timer', '/videos']) assert.ok(netlify.includes(`from = "${route}"`))
+  for (const route of ['/black-screen/', '/black-screen-for-sleep/', '/rain-sounds/', '/bedside-clock/', '/sleep-timer/', '/videos/']) assert.ok(hub.includes(`href="${route}"`))
   assert.ok(app.includes('href="/sleep-tools/"'))
   assert.ok(app.includes("entryMode === 'sleep-timer'"))
   assert.ok(sleepTimer.includes('href="/?entry=sleep-timer"'))

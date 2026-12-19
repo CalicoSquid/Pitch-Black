@@ -92,6 +92,16 @@
   status = 301
 
 [[redirects]]
+  from = "/videos"
+  to = "/videos/"
+  status = 301
+
+[[redirects]]
+  from = "/videos/index.html"
+  to = "/videos/"
+  status = 301
+
+[[redirects]]
   from = "/black-screen-with-clock"
   to = "/bedside-clock/"
   status = 301
