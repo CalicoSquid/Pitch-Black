@@ -24,7 +24,7 @@
 
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,6 +56,8 @@ const { values: args } = parseArgs({
     sound: { type: 'boolean', default: true },
     segment: { type: 'string', default: '5' }, // minutes of sound per offline segment
     loudness: { type: 'string', default: '-22' }, // LUFS
+    resume: { type: 'boolean', default: false }, // keep finished slices from an earlier run with the same --name
+    'plan-workers': { type: 'string' }, // with --resume: the --workers the earlier run used (default: --workers)
     help: { type: 'boolean', default: false },
   },
 })
@@ -74,7 +76,10 @@ if (args.help || !args.from || (!args.hours && !args.minutes)) {
   --url http://...      record a site that's already running
   --no-sound            picture only
   --segment 5           minutes of sound per offline segment
-  --loudness -22        target LUFS (YouTube sleep videos: about -24 to -20)`)
+  --loudness -22        target LUFS (YouTube sleep videos: about -24 to -20)
+  --resume              keep the slices an earlier run with the same --name finished;
+                        the rest are cut again at cycle starts across --workers browsers
+  --plan-workers 4      with --resume: the --workers the earlier run used`)
   process.exit(args.help ? 0 : 1)
 }
 
@@ -123,11 +128,11 @@ function groundMarkedAt(time) {
   return plan.eventsBetween(time - 40 * MINUTE, time).some((event) => event.type === 'sky' && event.sky.kind === 'dry-strike')
 }
 
-function slices() {
-  const workers = Math.max(1, Math.floor(Number(args.workers)))
+/** Frames that split [startFrame, endFrame) into about `pieces` slices, each cut where a cycle begins. */
+function cutsBetween(startFrame, endFrame, pieces) {
   const cuts = new Set()
-  for (let k = 1; k < workers; k += 1) {
-    const target = from + (k * duration) / workers
+  for (let k = 1; k < pieces; k += 1) {
+    const target = from + (startFrame + (k * (endFrame - startFrame)) / pieces) * FRAME
     let at = target
     if (args.split === 'cycles') {
       // A slice starts on bare ground, so don't cut while snow or a scar could be lying.
@@ -137,10 +142,14 @@ function slices() {
       at = groundMarkedAt(near) && !groundMarkedAt(far) ? far : near
     }
     const frame = Math.round((at - from) / FRAME)
-    if (frame > FPS * 60 && frame < totalFrames - FPS * 60) cuts.add(frame)
+    if (frame > startFrame + FPS * 60 && frame < endFrame - FPS * 60) cuts.add(frame)
   }
-  const edges = [0, ...[...cuts].sort((a, b) => a - b), totalFrames]
-  return edges.slice(0, -1).map((start, i) => ({ index: i, start, end: edges[i + 1] }))
+  const edges = [startFrame, ...[...cuts].sort((a, b) => a - b), endFrame]
+  return edges.slice(0, -1).map((start, i) => ({ start, end: edges[i + 1] }))
+}
+
+function slices(workers = Number(args.workers)) {
+  return cutsBetween(0, totalFrames, Math.max(1, Math.floor(workers))).map((slice, index) => ({ index: String(index).padStart(3, '0'), ...slice }))
 }
 
 // --- Where the sound's segments join ------------------------------------------
@@ -260,7 +269,7 @@ async function renderSlice(site, slice, dir, progress) {
         parts.push(Buffer.from(part.base64, 'base64'))
         if (part.last) break
       }
-      const pcm = path.join(dir, `slice-${String(slice.index).padStart(3, '0')}-sound-${String(i).padStart(3, '0')}.pcm`)
+      const pcm = soundFile(dir, slice, i)
       await writeFile(pcm, Buffer.concat(parts))
       segments.push({ file: pcm, beginFrame: seams[i], ownFrom: Math.max(seams[i], slice.start), ownTo: seams[i + 1] ?? slice.end })
     }
@@ -271,7 +280,7 @@ async function renderSlice(site, slice, dir, progress) {
       await page.evaluate(async ([count, frame]) => { for (let i = 0; i < count; i += 1) await window.__tqwFrame(frame) }, [Math.min(30, warmupFrames - done), FRAME])
     }
 
-    const file = path.join(dir, `slice-${String(slice.index).padStart(3, '0')}.mp4`)
+    const file = path.join(dir, `slice-${slice.index}.mp4`)
     const videoEncoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', ...ENCODERS[args.encoder], '-r', String(FPS), file], { stdio: ['pipe', 'inherit', 'inherit'] })
     const videoDone = once(videoEncoder, 'exit')
 
@@ -314,10 +323,37 @@ async function renderSlice(site, slice, dir, progress) {
     const [code] = await videoDone
     if (code !== 0) throw new Error(`ffmpeg failed on slice ${slice.index}`)
     if (errors.length > 0) console.warn(`slice ${slice.index}: page errors:`, errors.slice(0, 3))
-    return { file, reused, segments }
+    await writeFile(path.join(dir, `slice-${slice.index}.done`), JSON.stringify(slice))
+    return { slice, file, reused, segments }
   } finally {
     await browser.close()
   }
+}
+
+function soundFile(dir, slice, i) {
+  return path.join(dir, `slice-${slice.index}-sound-${String(i).padStart(3, '0')}.pcm`)
+}
+
+/**
+ * A slice an earlier run finished: its video, and every sound segment at full
+ * length. (Runs before markers existed left none; their sound files tell.)
+ */
+async function finishedSlice(slice, dir) {
+  const file = path.join(dir, `slice-${slice.index}.mp4`)
+  const warmupFrames = Math.round((Number(args.warmup) * 1000) / FRAME)
+  const seams = args.sound ? soundSeams(slice, warmupFrames) : []
+  const marked = await stat(path.join(dir, `slice-${slice.index}.done`)).then(() => true, () => false)
+  if (!(await stat(file).then((s) => s.size > 0, () => false))) return null
+  const segments = []
+  for (let i = 0; i < seams.length; i += 1) {
+    const pcm = soundFile(dir, slice, i)
+    const ownTo = seams[i + 1] ?? slice.end
+    const size = await stat(pcm).then((s) => s.size, () => 0)
+    if (size < (ownTo - seams[i]) * SAMPLES_PER_FRAME * 4) return null
+    segments.push({ file: pcm, beginFrame: seams[i], ownFrom: Math.max(seams[i], slice.start), ownTo })
+  }
+  if (!marked && !args.sound) return null
+  return { slice, file, reused: 0, segments }
 }
 
 // --- Sound: join the segments, measure, level ----------------------------------
@@ -390,7 +426,27 @@ const description = [
   chapterList ? `${chapterList}\n` : null,
 ].filter((line) => line !== null).join('\n')
 
-const plannedSlices = slices()
+const plannedSlices = slices(args.resume ? Number(args['plan-workers'] ?? args.workers) : Number(args.workers))
+const kept = []
+let toRender = plannedSlices
+if (args.resume) {
+  const unfinished = []
+  for (const slice of plannedSlices) {
+    const done = await finishedSlice(slice, sliceDir)
+    if (done) kept.push(done)
+    else unfinished.push(slice)
+  }
+  const pieces = Math.max(1, Math.floor(Number(args.workers) / Math.max(1, unfinished.length)))
+  toRender = unfinished.flatMap((slice) => {
+    const parts = cutsBetween(slice.start, slice.end, pieces)
+    return parts.map((part, i) => ({ index: parts.length > 1 ? `${slice.index}${String.fromCharCode(97 + i)}` : slice.index, ...part }))
+  })
+  for (const slice of toRender) {
+    for (const old of await readdir(sliceDir)) if (old.startsWith(`slice-${slice.index}.`) || old.startsWith(`slice-${slice.index}-`)) await rm(path.join(sliceDir, old))
+  }
+  console.log(`Resuming: keeping slice(s) ${kept.map((r) => r.slice.index).join(', ') || 'none'}; rendering ${toRender.map((s) => `${s.index} (${world.timestamp(s.start * FRAME)}–${world.timestamp(s.end * FRAME)})`).join(', ')}`)
+}
+const framesToRender = toRender.reduce((sum, s) => sum + s.end - s.start, 0)
 console.log(`Night ${night}, ${new Date(from).toISOString()} for ${world.timestamp(duration)}: ${totalFrames} frames at ${width}x${height}, ${plannedSlices.length} slice(s)`)
 console.log(`${chapters.length} chapters${chapters.some((c) => c.veryRare) ? ' (with a very rare sighting!)' : ''}`)
 
@@ -400,13 +456,13 @@ const started = Date.now()
 const report = setInterval(() => {
   const seconds = (Date.now() - started) / 1000
   const speed = (progress.done * FRAME) / 1000 / seconds
-  const left = ((totalFrames - progress.done) * FRAME) / 1000 / Math.max(speed, 0.001)
-  console.log(`${((progress.done / totalFrames) * 100).toFixed(1)}%  ${speed.toFixed(2)}x real time  about ${world.timestamp(left * 1000)} left`)
+  const left = ((framesToRender - progress.done) * FRAME) / 1000 / Math.max(speed, 0.001)
+  console.log(`${((progress.done / framesToRender) * 100).toFixed(1)}%  ${speed.toFixed(2)}x real time  about ${world.timestamp(left * 1000)} left`)
 }, 15_000)
 
 let results
 try {
-  results = await Promise.all(plannedSlices.map((slice) => renderSlice(site, slice, sliceDir, progress)))
+  results = [...kept, ...await Promise.all(toRender.map((slice) => renderSlice(site, slice, sliceDir, progress)))].sort((a, b) => a.slice.start - b.slice.start)
 } finally {
   clearInterval(report)
   site.stop()
@@ -438,7 +494,7 @@ await writeFile(path.join(outDir, `${name}.chapters.txt`), `${chapterList}\n`)
 await writeFile(path.join(outDir, `${name}.description.txt`), `${description}\n`)
 await writeFile(path.join(outDir, `${name}.json`), JSON.stringify({
   night, seed: seed.seed, epoch: seed.epoch, from: new Date(from).toISOString(), to: new Date(to).toISOString(),
-  frames: totalFrames, fps: FPS, size: `${width}x${height}`, slices: plannedSlices, renderSeconds: Math.round(seconds),
+  frames: totalFrames, fps: FPS, size: `${width}x${height}`, slices: results.map((r) => r.slice), renderSeconds: Math.round(seconds),
   timesRealTime: +((duration / 1000) / seconds).toFixed(2), reusedFrames: results.reduce((sum, r) => sum + r.reused, 0), chapters,
   sound: loudness ? { measuredLufs: Number(loudness.input_i), targetLufs: Number(args.loudness), segments: results.flatMap((r) => r.segments).map(({ beginFrame, ownFrom, ownTo }) => ({ beginFrame, ownFrom, ownTo })) } : null,
 }, null, 2))
