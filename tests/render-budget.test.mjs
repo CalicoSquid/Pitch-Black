@@ -22,7 +22,18 @@ test('sustained missed deadlines reduce quality; healthy and isolated slow frame
   for (let i = 0; i < 120; i++) slow.observe(60, 30)
   assert.equal(slow.level, 2)
   for (let i = 0; i < 600; i++) slow.observe(1000 / 60, 1)
-  assert.equal(slow.level, 2, 'idle time cannot re-enable a known expensive profile')
+  assert.equal(slow.level, 2, 'a short calm cannot re-enable a known expensive profile')
+  for (let i = 0; i < 6000; i++) slow.observe(1000 / 60, 1) // a long easy stretch
+  assert.equal(slow.level, 1, 'a long easy stretch climbs back one level')
+  const pinned = new RenderGovernor(2)
+  for (let i = 0; i < 12000; i++) pinned.observe(1000 / 60, 1)
+  assert.equal(pinned.level, 2, 'never climbs above its floor (a ?quality= choice)')
+  const flapping = new RenderGovernor()
+  for (let round = 0; round < 6; round++) {
+    for (let i = 0; i < 300; i++) flapping.observe(60, 30)
+    for (let i = 0; i < 6000; i++) flapping.observe(1000 / 60, 1)
+  }
+  assert.equal(flapping.level, 2, 'climbs back at most a few times a visit, then stays down')
   const hiccup = new RenderGovernor()
   for (let i = 0; i < 30; i++) hiccup.observe(60, 30) // one slow window...
   for (let i = 0; i < 600; i++) hiccup.observe(1000 / 60, 2) // ...then fine

@@ -8,34 +8,66 @@ const PROFILES = [
   { name: 'low', fps: 30, pixels: 750_000, totalPixels: 4_000_000 },
 ] as const
 
-// One-way for this page visit: an idle black scene must not promote the next
-// snowstorm back to a quality level that has already overwhelmed the device.
+// Steps down fast, climbs back slowly. Two slow windows in a row lower the
+// quality; a minute and a half of easy frames raises it a level again, so one
+// heavy moment (a big fire, a storm) doesn't blur the rest of the night. It
+// climbs at most a few times a visit, so a device that can't keep up doesn't
+// keep flipping between the two.
+const RECOVER_AFTER_MS = 90_000
+const MAX_RECOVERIES = 3
+
 export class RenderGovernor {
   level: number
+  /** The lowest it may climb back to (a ?quality= choice, or a slow platform). */
+  floor: number
   private duration = 0
   private slowDuration = 0
+  private work = 0
+  private frames = 0
   // Two slow windows in a row before stepping down: one bad stretch (a big
   // audio decode, a tab switch) mustn't blur the whole visit.
   private strikes = 0
+  private easyFor = 0
+  private recoveries = 0
 
-  constructor(level = 0) { this.level = level }
+  constructor(level = 0) { this.level = level; this.floor = level }
 
-  resetSamples() { this.duration = 0; this.slowDuration = 0; this.strikes = 0 }
+  resetSamples() { this.duration = 0; this.slowDuration = 0; this.work = 0; this.frames = 0; this.strikes = 0; this.easyFor = 0 }
 
   observe(frameGap: number, workMs: number): boolean {
     const sample = Math.min(250, Math.max(0, frameGap))
     const budget = 1000 / PROFILES[this.level].fps
     this.duration += sample
+    this.work += workMs
+    this.frames += 1
     if (frameGap > budget * 1.5 || workMs > budget * 0.8) this.slowDuration += sample
     if (this.duration < 1800) return false
-    const overloaded = this.slowDuration / this.duration > 0.4
+    const window = this.duration
+    const slowShare = this.slowDuration / window
+    const meanWork = this.work / Math.max(1, this.frames)
     this.duration = 0
     this.slowDuration = 0
+    this.work = 0
+    this.frames = 0
+    const overloaded = slowShare > 0.4
     this.strikes = overloaded ? this.strikes + 1 : 0
-    if (this.strikes < 2 || this.level === PROFILES.length - 1) return false
-    this.strikes = 0
-    this.level += 1
-    return true
+    if (this.strikes >= 2 && this.level < PROFILES.length - 1) {
+      this.strikes = 0
+      this.easyFor = 0
+      this.level += 1
+      return true
+    }
+    // Easy: hardly a late frame, and the work would fit the level above with room.
+    const above = PROFILES[Math.max(0, this.level - 1)]
+    const easy = slowShare < 0.05 && meanWork < (1000 / above.fps) * 0.25
+    this.easyFor = easy ? this.easyFor + window : 0
+    if (this.easyFor >= RECOVER_AFTER_MS && this.level > this.floor && this.recoveries < MAX_RECOVERIES) {
+      this.easyFor = 0
+      this.recoveries += 1
+      this.level -= 1
+      return true
+    }
+    return false
   }
 }
 
@@ -57,6 +89,7 @@ function initialize() {
   // platforms use measured frame delivery rather than a RAM/browser guess.
   const armLinux = /Linux/i.test(navigator.userAgent) && /aarch64|armv[78]|arm64/i.test(navigator.userAgent)
   governor.level = quality === 'low' ? 2 : quality === 'balanced' || armLinux ? 1 : 0
+  governor.floor = governor.level
   publishBudget()
   // Manual time (recording): frames come from worldClock.step(), never from the
   // display, and quality stays fixed so a long render can't change mid-way.

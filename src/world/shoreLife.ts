@@ -413,6 +413,31 @@ export function shoreLifeActive(now: number, testEvery?: number) {
  * its lights show.
  */
 type TreeBulb = { dx: number; dy: number; rgb: string; phase: number }
+
+// A close lightning strike knocks the tree's lights out: they stutter, go
+// dark, and come back one by one, the star last (StormLayer calls this on a
+// big grounded strike, as it wakes the cabin).
+let treeOutageAt = Number.NEGATIVE_INFINITY
+const OUTAGE_FLICKER = 650
+const OUTAGE_DARK = 2_600
+const OUTAGE_RETURN = 2_800
+
+export function knockOutTreeLights(now: number) {
+  treeOutageAt = now
+}
+
+/** How lit light `k` is during an outage: 1 normally. `last` comes back after all the rest. */
+function treePower(k: number, now: number, last = false) {
+  const t = now - treeOutageAt
+  if (t < 0 || t > OUTAGE_DARK + OUTAGE_RETURN + 1_200) return 1
+  if (t < OUTAGE_FLICKER) return seededFrac(Math.floor(t / 70) * 3.7 + (k % 3) * 1.3) > 0.45 ? 1 : 0.06
+  const back = OUTAGE_DARK + (last ? OUTAGE_RETURN + 400 : seededFrac(k * 5.3 + 0.7) * OUTAGE_RETURN)
+  if (t < back) return 0.03
+  // A little stutter as each one catches.
+  const since = t - back
+  if (since < 240) return seededFrac(Math.floor(since / 60) * 2.9 + k) > 0.4 ? 1 : 0.2
+  return 1
+}
 let treeBulbs: TreeBulb[] | null = null
 
 function treeLayout(): TreeBulb[] {
@@ -459,12 +484,13 @@ export function drawShoreTree(ctx: CanvasRenderingContext2D, width: number, heig
   ctx.closePath()
   ctx.fill()
   ctx.globalCompositeOperation = 'lighter'
-  for (const bulb of treeLayout()) {
+  treeLayout().forEach((bulb, k) => {
     const x = baseX + bulb.dx * treeWidth
     const y = topY + bulb.dy * treeHeight
     // Each light breathes on its own slow cycle.
     const level = 0.5 + 0.5 * Math.sin(seconds * 0.7 + bulb.phase)
-    const glow = 0.4 + level * 0.6
+    const glow = (0.4 + level * 0.6) * treePower(k, now)
+    if (glow < 0.02) return
     const r = dot * 3.2
     const halo = ctx.createRadialGradient(x, y, 0, x, y, r)
     halo.addColorStop(0, `rgba(${bulb.rgb}, ${(0.14 * glow).toFixed(3)})`)
@@ -478,9 +504,9 @@ export function drawShoreTree(ctx: CanvasRenderingContext2D, width: number, heig
     const wobble = Math.sin(seconds * 1.2 + x * 0.3) * 1.1 * (1 - ice * 0.8) * (1 + chop)
     ctx.fillStyle = `rgba(${bulb.rgb}, ${(0.16 * glow * (1 - chop * 0.6)).toFixed(3)})`
     ctx.fillRect(x - dot + wobble, mirrorY, dot * 2, 1.1 + ice * 1.4)
-  }
+  })
   // The star on top.
-  const shine = 0.85 + 0.15 * Math.sin(seconds * 0.9)
+  const shine = (0.85 + 0.15 * Math.sin(seconds * 0.9)) * treePower(99, now, true)
   const starR = dot * 5
   const star = ctx.createRadialGradient(baseX, topY, 0, baseX, topY, starR)
   star.addColorStop(0, `rgba(255, 226, 150, ${(0.3 * shine).toFixed(3)})`)

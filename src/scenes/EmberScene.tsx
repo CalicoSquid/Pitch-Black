@@ -625,6 +625,9 @@ export function EmberScene({
       ensureFields()
     }
 
+    /** A fireball on its way down, not landed yet. */
+    const fireballIncoming = () => meteorStartedAt >= 0 && !impacted
+
     const beginMeteor = (time: number) => {
       if (whooshSource) {
         const source = whooshSource
@@ -709,6 +712,7 @@ export function EmberScene({
     const updateFire = (time: number, dt: number) => {
       if (!hasIgnited) return
       ensureFields()
+      const incoming = fireballIncoming()
 
       const scaled = (dt / 16.67) * speedRef.current
       fireSnapshot.set(fire)
@@ -736,7 +740,7 @@ export function EmberScene({
       // landed: it creeps through the patch of ground it can feed on, burns
       // down to coals and goes out, and the weather can fight it as it goes.
       // Only the Ember scene's own meteor still sweeps the whole world.
-      const localFire = !activeRef.current && !emberPurgeActive
+      const localFire = (!activeRef.current || incoming) && !emberPurgeActive
       if (localFire) {
         ensureFuel()
         const perSecond = scaled / 60
@@ -854,7 +858,10 @@ export function EmberScene({
           // patch can smoulder for a while, then cool into a visible scar.
           // Through the ember spell itself the coals keep more heat, so there
           // is something left to fade as the sky clears, or for rain to put out.
-          heat = Math.max(heat, activeRef.current ? Math.min(0.055, residue[i] * 0.12) : residue[i] * 0.045)
+          // Ember is always lit from the sky: while its fireball is still
+          // falling, old scorched ground goes on cooling, and only turns back
+          // into a bed of coals once the fireball has landed.
+          heat = Math.max(heat, activeRef.current && !incoming ? Math.min(0.055, residue[i] * 0.12) : residue[i] * 0.045)
         }
 
         heat *= 1 - Math.min(0.32, moisture * 0.18)
@@ -926,7 +933,7 @@ export function EmberScene({
           // Through the ember spell the burned ground stays a bed of live
           // coals, with now and then a spark. Once the sky moves on they cool:
           // over a couple of minutes as it clears, or hissing under rain.
-          if (activeRef.current) {
+          if (activeRef.current && !incoming) {
             if (residue[i] > 0.3 && Math.random() < 0.000012 * scaled) spawnSpark(i, 0.42 + residue[i] * 0.2)
           } else {
             residue[i] = Math.max(0, residue[i] - 0.000018 * scaled)
@@ -982,7 +989,10 @@ export function EmberScene({
         }
       }
 
-      if (impactAge >= 4.2 && fragments.length === 0) {
+      // Only once a fireball has really landed: this used to run on the age of
+      // the last landing, so while an old fire smouldered it cancelled every
+      // new fireball the moment it set off.
+      if (impacted && impactAge >= 4.2 && fragments.length === 0) {
         impacted = false
         meteorStartedAt = -1
         trail.length = 0
@@ -1110,7 +1120,7 @@ export function EmberScene({
      * whatever snow lies at its edges. It warms to a dull red where coals are
      * still alive, greys as it cools, and is buried by snow that settles on it.
      */
-    const drawScar = (t: number, dtScale: number) => {
+    const paintScar = (ctx: CanvasRenderingContext2D, dtScale: number) => {
       const n = residue.length
       const wind = stormSignal.wind * stormSignal.mix
       for (let i = 1; i < n - 1; i++) {
@@ -1188,6 +1198,10 @@ export function EmberScene({
         }
       }
 
+    }
+
+    /** Ash lifting off the scar: it moves, so it's drawn every frame. */
+    const drawAsh = (t: number, dtScale: number) => {
       let write = 0
       for (const fleck of ash) {
         fleck.x += (fleck.vx + fbm2D(t * 0.4, fleck.seed, 8.8) * 0.08) * dtScale
@@ -1202,6 +1216,38 @@ export function EmberScene({
       ash.length = write
     }
 
+    // The scar barely changes from one moment to the next, but painting it is
+    // a lot of small strokes per cell: paint it into its own canvas twice a
+    // second and copy that in each frame (it used to cost more than the
+    // flames, for as long as a fire took to cool).
+    const SCAR_REPAINT_MS = 500
+    let scarCanvas: HTMLCanvasElement | null = null
+    let scarPaintedAt = Number.NEGATIVE_INFINITY
+    let scarCarry = 0
+    const drawScar = (time: number, dtScale: number) => {
+      const pixelW = canvas.width
+      const pixelH = canvas.height
+      if (!scarCanvas) scarCanvas = document.createElement('canvas')
+      const resized = scarCanvas.width !== pixelW || scarCanvas.height !== pixelH
+      scarCarry += dtScale
+      if (resized || time - scarPaintedAt >= SCAR_REPAINT_MS) {
+        if (resized) {
+          scarCanvas.width = pixelW
+          scarCanvas.height = pixelH
+        }
+        const scarCtx = scarCanvas.getContext('2d')
+        if (scarCtx) {
+          scarCtx.setTransform(1, 0, 0, 1, 0, 0)
+          scarCtx.clearRect(0, 0, pixelW, pixelH)
+          scarCtx.setTransform(pixelW / width, 0, 0, pixelH / height, 0, 0)
+          paintScar(scarCtx, scarCarry)
+        }
+        scarPaintedAt = time
+        scarCarry = 0
+      }
+      ctx.drawImage(scarCanvas, 0, 0, width, height)
+    }
+
     /**
      * The fire, drawn for a black screen: a warm glow pooled on the ground,
      * irregular tongues of flame that sway and lick and part, embers lifting
@@ -1212,8 +1258,12 @@ export function EmberScene({
       const n = fire.length
       if (n < 3) return
 
-      const local = !activeRef.current && !emberPurgeActive
-      if (local) drawScar(t, dt / 16.67)
+      // Until the fireball lands, what's on the ground is still the old fire.
+      const local = (!activeRef.current || fireballIncoming()) && !emberPurgeActive
+      if (local) {
+        drawScar(t * 1000, dt / 16.67)
+        drawAsh(t, dt / 16.67)
+      }
       localMix += ((local ? 1 : 0) - localMix) * (1 - Math.exp(-dt / (local ? 40_000 : 900)))
       const held = 1 - localMix
 

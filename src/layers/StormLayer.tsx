@@ -6,7 +6,7 @@ import { loadPitchAudioAsset } from '../audio/audioAssets'
 import { setContinuousAudioTarget, getPitchAudio, getPitchAudioOutput, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { usePitchAudioReadyNonce } from '../audio/usePitchAudioReadyNonce'
 import { lightTheLand } from '../world/landLight'
-import { wakeCabinForThunder } from '../world/shoreLife'
+import { knockOutTreeLights, wakeCabinForThunder } from '../world/shoreLife'
 import { ambientLanternSignal } from '../world/ambientLifeSignal'
 import { publishLightningFlash, publishLightningGroundStrike, publishLightningIgnition } from '../world/lightningSignal'
 import {
@@ -666,6 +666,8 @@ export function StormLayer({
       const strength = 0.40 + Math.random() * 0.60
       // A big strike close by can wake the cabin on the far shore.
       if (grounded && (strength > 0.82 || thunderTest === 'close')) wakeCabinForThunder(worldClock.now(), thunderTest === 'close')
+      // A big strike nearby knocks out the Christmas tree's lights for a moment.
+      if (grounded && (strength > 0.7 || thunderTest === 'close')) knockOutTreeLights(worldClock.now())
       const startX = targetX + (Math.random() - 0.5) * width * 0.16
       const segments = 9
 
