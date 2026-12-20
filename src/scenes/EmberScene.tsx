@@ -827,6 +827,7 @@ export function EmberScene({
         }
         syncHiss(soundOnRef.current ? Math.min(0.022, cooledTotal * 0.35) : 0)
       } else {
+      ensureFuel()
       for (let i = 1; i < previous.length - 1; i++) {
         const here = previous[i]
         const neighbor = Math.max(previous[i - 1], previous[i + 1])
@@ -873,6 +874,10 @@ export function EmberScene({
         )
 
         heat = Math.max(0, Math.min(1, heat))
+        // The sweep uses the ground up as it goes: when the scene hands back to
+        // the world's own weather, the last coals have nothing left to catch,
+        // so they die down instead of flaring into a second fire.
+        if (heat > 0.04 || residue[i] > 0.05) fuel[i] = 0
         fire[i] = heat
         totalHeat += heat
         if (heat > maxHeat) maxHeat = heat

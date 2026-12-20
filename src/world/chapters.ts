@@ -23,6 +23,7 @@ const WEATHER_TITLES: Partial<Record<AlivePhase, string>> = {
   storm: 'Thunderstorm',
   sleet: 'Sleet',
   thundersnow: 'Thundersnow',
+  ember: 'A fireball falls',
 }
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)

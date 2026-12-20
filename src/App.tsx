@@ -214,6 +214,7 @@ const SKY_WORDS: Record<AlivePhase, string> = {
   snow: 'snow',
   sleet: 'sleet',
   thundersnow: 'thundersnow',
+  ember: 'embers',
 }
 
 function formatSleepRemaining(milliseconds: number) {

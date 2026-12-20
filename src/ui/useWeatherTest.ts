@@ -14,12 +14,15 @@ import { buildMatureDrifts } from '../world/snowDrifts'
  *   thundersnow  a thunderstorm in the snow, strikes landing in the drifts
  *   dry-strike   rain, a storm, then a strike as it clears; later rain returns
  *   scar         a fire, left to burn out on its own, then snow and a thaw
+ *   ember        the world's own ember spell: a fireball falls, the ground
+ *                burns ten minutes, then the sky clears and it dies down
+ *   ember-rain   the same, but rain rolls in and puts it out
  *
  * &pace=N runs the schedule N times faster (the materials keep their speed).
  */
-export type WeatherTestSeq = 'fire-rain' | 'fire-snow' | 'rain-snow' | 'snow-rain' | 'thundersnow' | 'dry-strike' | 'scar'
+export type WeatherTestSeq = 'fire-rain' | 'fire-snow' | 'rain-snow' | 'snow-rain' | 'thundersnow' | 'dry-strike' | 'scar' | 'ember' | 'ember-rain'
 
-type Sky = 'calm' | 'rain' | 'snow' | 'sleet' | 'storm' | 'thundersnow'
+type Sky = 'calm' | 'rain' | 'snow' | 'sleet' | 'storm' | 'thundersnow' | 'ember'
 type Step = { at: number; sky?: Sky; strike?: number; drifts?: boolean; thaw?: number }
 
 const SEQUENCES: Record<WeatherTestSeq, Step[]> = {
@@ -30,6 +33,8 @@ const SEQUENCES: Record<WeatherTestSeq, Step[]> = {
   thundersnow: [{ at: 0, sky: 'thundersnow', drifts: true }, { at: 300, sky: 'calm', thaw: 12 }],
   'dry-strike': [{ at: 0, sky: 'rain' }, { at: 30, sky: 'storm' }, { at: 110, sky: 'calm' }, { at: 135, strike: 0.5 }, { at: 330, sky: 'rain' }, { at: 450, sky: 'calm' }],
   scar: [{ at: 0, sky: 'calm' }, { at: 4, strike: 0.5 }, { at: 420, sky: 'snow' }, { at: 560, sky: 'calm', thaw: 12 }],
+  ember: [{ at: 0, sky: 'calm' }, { at: 4, sky: 'ember' }, { at: 600, sky: 'calm' }],
+  'ember-rain': [{ at: 0, sky: 'calm' }, { at: 4, sky: 'ember' }, { at: 420, sky: 'calm' }, { at: 480, sky: 'rain' }, { at: 900, sky: 'calm' }],
 }
 
 const SEQ_NAMES = Object.keys(SEQUENCES) as WeatherTestSeq[]
@@ -51,7 +56,7 @@ const IDLE: WeatherTestState = { scene: 'calm', sleet: false, storm: false, stri
 
 function stateFor(sky: Sky, strike: WeatherTestState['strike']): WeatherTestState {
   return {
-    scene: sky === 'rain' || sky === 'sleet' || sky === 'storm' ? 'rain' : sky === 'snow' || sky === 'thundersnow' ? 'snow' : 'calm',
+    scene: sky === 'rain' || sky === 'sleet' || sky === 'storm' ? 'rain' : sky === 'snow' || sky === 'thundersnow' ? 'snow' : sky === 'ember' ? 'ember' : 'calm',
     sleet: sky === 'sleet',
     storm: sky === 'storm' || sky === 'thundersnow',
     strike,

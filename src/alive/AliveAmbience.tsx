@@ -8,6 +8,8 @@ function nightLevel(phase: AlivePhase) {
   if (phase === 'calm') return 0.26
   if (phase === 'clearing') return 0.18
   if (phase === 'rain-front') return 0.055
+  // The crickets carry on, quieter, under the fire.
+  if (phase === 'ember') return 0.12
   return 0
 }
 

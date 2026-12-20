@@ -14,7 +14,8 @@
 // THE SHAPE OF THE NIGHT
 // The world moves in cycles of roughly 80-100 minutes, loosely like sleep:
 //   Lively  -> fireflies, crickets, the moon's halo; owls and lanterns
-//   Weather -> (about half the cycles) rain or snow rolls in, then clears
+//   Weather -> (about half the cycles) rain or snow rolls in, then clears;
+//              or a fireball falls and the ground burns as embers a while
 //   Deep    -> very dark and sparse; the only home of the very rare sightings
 //   Still   -> mist and the last stars; almost nothing moving
 // Each cycle decides its notable moments up front: usually none, sometimes one,
@@ -27,7 +28,7 @@
 import type { RareEventKind } from '../layers/RareEventLayers'
 import { radiantAt, SHOWER_BY_ID, showerAt, type ShowerId } from './meteorShowers'
 
-export type AlivePhase = 'calm' | 'rain-front' | 'rain' | 'storm' | 'clearing' | 'cold-front' | 'snow' | 'sleet' | 'thundersnow'
+export type AlivePhase = 'calm' | 'rain-front' | 'rain' | 'storm' | 'clearing' | 'cold-front' | 'snow' | 'sleet' | 'thundersnow' | 'ember'
 export type Tide = 'lively' | 'weather' | 'deep' | 'still'
 
 export type AmbientLifeEventKind = 'airplane' | 'train' | 'lantern'
@@ -140,7 +141,7 @@ export function isVeryRare(event: PlannedEvent) {
 // Shared with the live player, which re-checks them against a manually chosen
 // scene (picking rain fixes only the weather; your world's events stay put).
 
-const CLEAR_SKY: ReadonlySet<AlivePhase> = new Set(['calm', 'clearing', 'cold-front', 'snow'])
+const CLEAR_SKY: ReadonlySet<AlivePhase> = new Set(['calm', 'clearing', 'cold-front', 'snow', 'ember'])
 const WET_SKY: ReadonlySet<AlivePhase> = new Set(['rain', 'rain-front', 'cold-front', 'sleet'])
 
 /** A thunderstorm, in rain or in snow: no sightings, no small moments. */
@@ -190,6 +191,10 @@ const Stream = {
   // Weather that turns, thundersnow, and dry fronts: their own stream, so
   // they never move the rain and snow a world already had.
   Turn: 11,
+  // Which weather tides burn as embers instead: their own stream, so the
+  // rest of the world (its trains, owls, showers) stays where it was.
+  Ember: 12,
+  EmberBlock: 13,
 } as const
 type Stream = typeof Stream[keyof typeof Stream]
 
@@ -242,6 +247,15 @@ const TURN_CHANCE = 0.2
 const THUNDERSNOW_CHANCE = 0.12
 /** Of rainy tides: a dry front, its lightning landing before the rain does. */
 const DRY_FRONT_CHANCE = 0.3
+/**
+ * Ember is one of the world's three elements, with rain and snow: in each block
+ * of this many cycles (about nine hours) one weather tide burns as embers
+ * instead, so a long night has one or two. Like the rarest sights, it's decided
+ * per block, so any cycle can still be built on its own.
+ */
+const EMBER_BLOCK = 6
+/** Of ember tides: rain comes in at the end and puts the fire out. */
+const EMBER_DOUSE_CHANCE = 0.4
 /**
  * How many notable moments a cycle (about 80 minutes) holds: one to three, so
  * the owl, the train and the lantern each come by three or four times a night
@@ -325,6 +339,21 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     return tides
   }
 
+  /** Whether cycle i has a weather tide: the first draw makeTides makes. */
+  function hasWeatherTide(i: number) {
+    return i === 0 || rngFor(seed, Stream.Cycle, i).chance(WEATHER_CHANCE)
+  }
+
+  /** The one cycle in each block whose weather is embers (never a new world's first). */
+  function burnsAsEmbers(index: number) {
+    if (index === 0) return false
+    const block = Math.floor(index / EMBER_BLOCK)
+    const candidates: number[] = []
+    for (let i = block * EMBER_BLOCK; i < (block + 1) * EMBER_BLOCK; i += 1) if (i > 0 && hasWeatherTide(i)) candidates.push(i)
+    if (candidates.length === 0) return false
+    return candidates[Math.floor(rngFor(seed, Stream.EmberBlock, block).next() * candidates.length)] === index
+  }
+
   function makeWeather(index: number, tides: TideSegment[]): Omit<WeatherSegment, 'nextPhase' | 'previousPhase'>[] {
     const out: Omit<WeatherSegment, 'nextPhase' | 'previousPhase'>[] = []
     let slot = 0
@@ -333,10 +362,33 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     }
     const rng = rngFor(seed, Stream.Weather, index)
     const turn = rngFor(seed, Stream.Turn, index)
+    const fire = rngFor(seed, Stream.Ember, index)
+    const embers = burnsAsEmbers(index)
     let calmFrom = tides[0].startsAt
     for (const tide of tides) {
       if (tide.tide !== 'weather') continue
       push('calm', calmFrom, tide.startsAt)
+      if (embers) {
+        // A fireball falls and the ground burns. It dies down by itself as the
+        // sky clears, or now and then rain rolls in and puts it out. Either way
+        // the deep and still tides after it give the scar time to fade before
+        // the next cycle begins.
+        const clearingFrom = tide.endsAt - fire.between(3, 6) * MINUTE
+        const douseLength = fire.between(6, 10) * MINUTE
+        const frontLength = fire.between(0.8, 1.6) * MINUTE
+        const douse = fire.chance(EMBER_DOUSE_CHANCE) && clearingFrom - tide.startsAt - douseLength - frontLength >= 10 * MINUTE
+        if (douse) {
+          const frontFrom = clearingFrom - douseLength - frontLength
+          push('ember', tide.startsAt, frontFrom)
+          push('rain-front', frontFrom, frontFrom + frontLength)
+          push('rain', frontFrom + frontLength, clearingFrom, fire.between(0.85, 1.02))
+        } else {
+          push('ember', tide.startsAt, clearingFrom)
+        }
+        push('clearing', clearingFrom, tide.endsAt)
+        calmFrom = tide.endsAt
+        continue
+      }
       const snowy = rng.chance(0.42)
       let front = tide.startsAt + (snowy ? rng.between(0.65, 1.25) : rng.between(0.55, 1.15)) * MINUTE
       const clearingFrom = tide.endsAt - rng.between(3, 7) * MINUTE
@@ -474,7 +526,9 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     // 2. Fog settles as rain clears, on wet ground.
     const clearing = weather.find((w) => w.phase === 'clearing')
     const fogRng = rngFor(seed, Stream.Fog, index)
-    if (clearing && fogRng.chance(FOG_CHANCE)) {
+    // Not after embers burning out on their own: that ground is dry.
+    const dryClearing = weather.some((w) => w.phase === 'ember') && !weather.some((w) => w.phase === 'rain')
+    if (clearing && !dryClearing && fogRng.chance(FOG_CHANCE)) {
       const at = clearing.startsAt + fogRng.between(10, 38) * SECOND
       if (free(at, at + RARE_DURATION['ground-fog'])) addRare(Stream.Fog, 0, 'ground-fog', at)
     }
@@ -645,7 +699,9 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
         } else {
           const table = MICRO_KINDS[tide.tide === 'weather' ? 'lively' : tide.tide]
           const kind = pickWeighted(rng, table)
-          if (kind === 'halo') {
+          if (phase === 'ember' && (kind === 'fireflies' || kind === 'meteor-impact')) {
+            // Nothing: fireflies keep away from a fire, and one fireball is enough.
+          } else if (kind === 'halo') {
             events.push({ id, type: 'halo', at, endsAt: at + rng.between(24, 48) * SECOND })
           } else if (kind === 'fireflies') {
             const multiplier = rng.between(1.55, 2.25)

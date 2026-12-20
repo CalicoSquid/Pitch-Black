@@ -86,6 +86,7 @@ function sceneForAlivePhase(phase: AlivePhase): Scene {
   // Sleet is rain with the snow's wet flakes in it (App adds the flakes).
   if (phase === 'rain' || phase === 'storm' || phase === 'sleet') return 'rain'
   if (phase === 'snow' || phase === 'thundersnow') return 'snow'
+  if (phase === 'ember') return 'ember'
   return 'calm'
 }
 

@@ -39,6 +39,7 @@ const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 
 const { values: args } = parseArgs({
+  allowNegative: true, // --no-sound, --no-gpu
   options: {
     night: { type: 'string', default: '1' },
     from: { type: 'string' },
@@ -123,6 +124,8 @@ function groundMarkedAt(time) {
   for (let t = time - 45 * MINUTE; t <= time; t += MINUTE) {
     const phase = plan.weatherAt(t).phase
     if (phase === 'snow' || phase === 'thundersnow') return true
+    // Embers leave a burnt scar that takes about half an hour to fade.
+    if (phase === 'ember' && time - t <= 40 * MINUTE) return true
     if ((phase === 'storm' || phase === 'sleet') && time - t <= 15 * MINUTE) return true
   }
   return plan.eventsBetween(time - 40 * MINUTE, time).some((event) => event.type === 'sky' && event.sky.kind === 'dry-strike')

@@ -78,7 +78,7 @@ test('weather covers every moment with no gaps, following the phase chain', () =
     segment = next
   }
   for (const phase of ['calm', 'clearing', 'cold-front', 'rain', 'rain-front', 'snow', 'storm']) assert.ok(phases.has(phase), phase)
-  for (const phase of phases) assert.ok(['calm', 'clearing', 'cold-front', 'rain', 'rain-front', 'sleet', 'snow', 'storm', 'thundersnow'].includes(phase), phase)
+  for (const phase of phases) assert.ok(['calm', 'clearing', 'cold-front', 'rain', 'rain-front', 'sleet', 'snow', 'storm', 'thundersnow', 'ember'].includes(phase), phase)
   assert.equal(plan.weatherAt(EPOCH - HOUR).index, 0, 'times before the world began read as its first moment')
 })
 
@@ -121,6 +121,52 @@ test('weather sometimes turns, thunders in the snow, or strikes ahead of the rai
   assert.ok(turned / tides > 0.1 && turned / tides < 0.3, `turned ${turned}/${tides}`)
   assert.ok(thundersnow > 0 && thundersnow / tides < 0.1, `thundersnow ${thundersnow}/${tides}`)
   assert.ok(strikes / tides > 0.08 && strikes / tides < 0.25, `dry fronts ${strikes}/${tides}`)
+})
+
+test('a fireball lights embers once or twice a night, and they burn out or are rained out', () => {
+  const perNight = []
+  let spells = 0
+  let doused = 0
+  for (const seed of [3, 17, 404, 9001, 2026]) {
+    const plan = createWorldPlan({ seed, epoch: EPOCH })
+    let segment = plan.weatherAt(EPOCH)
+    let night = 0
+    let nightEnds = EPOCH + 12 * HOUR
+    while (segment.endsAt < EPOCH + 30 * DAY) {
+      if (segment.startsAt >= nightEnds) {
+        perNight.push(night)
+        night = 0
+        nightEnds += 12 * HOUR
+      }
+      if (segment.phase === 'ember') {
+        spells += 1
+        night += 1
+        assert.equal(segment.previousPhase, 'calm', 'embers start under a calm sky')
+        assert.ok(['clearing', 'rain-front'].includes(segment.nextPhase), `embers then ${segment.nextPhase}`)
+        assert.ok(segment.endsAt - segment.startsAt >= 10 * MINUTE, 'long enough to watch it burn')
+        if (segment.nextPhase === 'rain-front') {
+          doused += 1
+          const front = plan.weatherAt(segment.endsAt)
+          assert.equal(front.nextPhase, 'rain')
+        }
+        // The scar has faded before the next cycle starts (the recorder cuts there).
+        let still = plan.tideAt(segment.startsAt)
+        while (still.tide !== 'still') still = plan.tideAt(still.endsAt)
+        assert.ok(still.endsAt - segment.endsAt >= 35 * MINUTE, 'time for the scar to fade within the cycle')
+        // No fireflies or second fireball during the fire.
+        for (const event of plan.eventsBetween(segment.startsAt, segment.endsAt)) {
+          assert.notEqual(event.type, 'fireflies')
+          if (event.type === 'sky') assert.notEqual(event.sky.kind, 'meteor-impact')
+        }
+      }
+      segment = plan.weatherAt(segment.endsAt)
+    }
+  }
+  const mean = perNight.reduce((a, b) => a + b, 0) / perNight.length
+  const none = perNight.filter((n) => n === 0).length / perNight.length
+  assert.ok(mean > 1.2 && mean < 1.8, `embers per 12-hour night ${mean.toFixed(2)}`)
+  assert.ok(none < 0.08, `nights without embers ${(none * 100).toFixed(0)}%`)
+  assert.ok(doused / spells > 0.2 && doused / spells < 0.55, `rained out ${doused}/${spells}`)
 })
 
 test('every event happens in weather that suits it, and nothing overlaps that should not', () => {
