@@ -9,7 +9,7 @@ import { reflectMeteor, type MeteorOnWater } from '../world/meteorReflection'
 import { drawOwlEyes, owlBlinkOpen, owlEyeLift } from './owlEyes'
 import { drawOwlUfo, OWL_UFO_MS } from './owlUfo'
 import { onOwlStartle, owlReacts } from './owlMind'
-import { drawFireworks, drawSleigh, fireworkShow, FIREWORK_SOUND_DELAY, FIREWORKS_MS, playFireworkSound, playSleighBells, SLEIGH_MS } from './seasonal'
+import { drawFireworks, drawSleigh, fireworkShow, FIREWORK_SOUND_DELAY, FIREWORKS_MS, playFireworkSound, playSleighBells, primeSleighBells, SLEIGH_MS } from './seasonal'
 
 import { holdLandLight } from '../world/landLight'
 import { lakeTopY, owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
@@ -1141,7 +1141,9 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
         }
         if (requested.kind === 'sleigh') {
           const sleighId = requested.id
-          cueTimers.push(worldClock.setTimeout(() => playSleighBells(soundRef.current, sleighId), 1_000))
+          const isCurrent = () => !disposed && eventRef.current?.id === sleighId && eventRef.current.kind === 'sleigh'
+          primeSleighBells(soundRef.current)
+          cueTimers.push(worldClock.setTimeout(() => playSleighBells(soundRef.current, sleighId, isCurrent), 1_000))
         }
         if (requested.kind === 'fireworks') {
           // Each thump arrives a couple of seconds after its flash.

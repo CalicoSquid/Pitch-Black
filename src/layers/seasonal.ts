@@ -12,7 +12,8 @@
 // Everything is worked out from the event id and the time since it began, so
 // a recording draws the same frame however fast it's rendered.
 
-import { getPitchAudio, getPitchAudioTransientOutput } from '../audio/pitchAudio'
+import { loadPitchAudioAsset } from '../audio/audioAssets'
+import { getPitchAudio, getPitchAudioTransientGeneration, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { distantRidgeY, skylineY } from '../world/distantLandscape'
 import { holdLandLight } from '../world/landLight'
 
@@ -223,8 +224,11 @@ export function sleighDirection(id: number) {
   return sleighFlight(id).direction
 }
 
-// Sleigh bells, made here: small bright bells shaken in time with a gallop,
-// swelling as the sleigh passes over and panning across with it.
+// Sleigh bells: a recorded-sounding take (ElevenLabs, see AUDIO_SOURCES.md),
+// swelling as the sleigh passes over and panning across with it. If the file
+// can't load, small bells made here stand in.
+
+export const SLEIGH_BELLS_FILE = 'sleigh-bells-el-v1.mp3'
 
 const bellHits = new WeakMap<BaseAudioContext, Float32Array[]>()
 const BELL_PITCHES = [2349, 2637, 2960, 3136, 3520]
@@ -250,10 +254,58 @@ function bellHitsFor(ac: BaseAudioContext) {
   return hits
 }
 
-export function playSleighBells(soundOn: boolean, id: number) {
+/** Fetch the bells ahead of time, so they're ready when the sleigh appears. */
+export function primeSleighBells(soundOn: boolean) {
+  if (!soundOn) return
+  const ac = getPitchAudio()
+  if (ac) void loadPitchAudioAsset(ac, SLEIGH_BELLS_FILE).catch(() => undefined)
+}
+
+export function playSleighBells(soundOn: boolean, id: number, isEventCurrent: () => boolean = () => true) {
   if (!soundOn) return
   const ac = getPitchAudio()
   if (!ac) return
+  const generation = getPitchAudioTransientGeneration()
+  void loadPitchAudioAsset(ac, SLEIGH_BELLS_FILE)
+    .then((buffer) => {
+      if (ac.state !== 'running' || !isEventCurrent() || generation !== getPitchAudioTransientGeneration()) return
+      passOverhead(ac, buffer, id, 0.15)
+    })
+    .catch(() => {
+      if (isEventCurrent()) passOverhead(ac, madeBells(ac, id), id, 0.085)
+    })
+}
+
+/** Play bells as the sleigh crosses: far, nearer overhead, far again, left to right. */
+function passOverhead(ac: AudioContext, buffer: AudioBuffer, id: number, peak: number) {
+  const seconds = buffer.duration
+  const source = ac.createBufferSource()
+  const filter = ac.createBiquadFilter()
+  const gain = ac.createGain()
+  const pan = ac.createStereoPanner()
+  source.buffer = buffer
+  filter.type = 'lowpass'
+  filter.frequency.value = 9_000
+  const now = ac.currentTime
+  gain.gain.setValueAtTime(0.0001, now)
+  gain.gain.exponentialRampToValueAtTime(peak * 0.25, now + seconds * 0.2)
+  gain.gain.exponentialRampToValueAtTime(peak, now + seconds * 0.5)
+  gain.gain.exponentialRampToValueAtTime(peak * 0.2, now + seconds * 0.85)
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + seconds)
+  const direction = sleighDirection(id)
+  pan.pan.setValueAtTime(-0.75 * direction, now)
+  pan.pan.linearRampToValueAtTime(0.75 * direction, now + seconds)
+  source.connect(filter).connect(gain).connect(pan).connect(getPitchAudioTransientOutput(ac))
+  source.onended = () => {
+    for (const node of [source, filter, gain, pan]) {
+      try { node.disconnect() } catch { /* harmless */ }
+    }
+  }
+  source.start(now)
+}
+
+/** The stand-in: small bright bells shaken in time with a gallop. */
+function madeBells(ac: AudioContext, id: number) {
   const rate = ac.sampleRate
   const seconds = SLEIGH_CROSS / 1000 + 1
   const buffer = ac.createBuffer(1, Math.floor(rate * seconds), rate)
@@ -271,31 +323,7 @@ export function playSleighBells(soundOn: boolean, id: number) {
       for (let i = 0; i < hit.length && start + i < data.length; i += 1) data[start + i] += hit[i] * level
     }
   }
-  const source = ac.createBufferSource()
-  const filter = ac.createBiquadFilter()
-  const gain = ac.createGain()
-  const pan = ac.createStereoPanner()
-  source.buffer = buffer
-  filter.type = 'lowpass'
-  filter.frequency.value = 7_000
-  const now = ac.currentTime
-  // Far, nearer as it passes over, far again.
-  const peak = 0.085
-  gain.gain.setValueAtTime(0.0001, now)
-  gain.gain.exponentialRampToValueAtTime(peak * 0.25, now + seconds * 0.2)
-  gain.gain.exponentialRampToValueAtTime(peak, now + seconds * 0.5)
-  gain.gain.exponentialRampToValueAtTime(peak * 0.2, now + seconds * 0.85)
-  gain.gain.exponentialRampToValueAtTime(0.0001, now + seconds)
-  const direction = sleighDirection(id)
-  pan.pan.setValueAtTime(-0.75 * direction, now)
-  pan.pan.linearRampToValueAtTime(0.75 * direction, now + seconds)
-  source.connect(filter).connect(gain).connect(pan).connect(getPitchAudioTransientOutput(ac))
-  source.onended = () => {
-    for (const node of [source, filter, gain, pan]) {
-      try { node.disconnect() } catch { /* harmless */ }
-    }
-  }
-  source.start(now)
+  return buffer
 }
 
 // --- Fireworks --------------------------------------------------------------
