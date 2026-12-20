@@ -14,10 +14,13 @@ export class RenderGovernor {
   level: number
   private duration = 0
   private slowDuration = 0
+  // Two slow windows in a row before stepping down: one bad stretch (a big
+  // audio decode, a tab switch) mustn't blur the whole visit.
+  private strikes = 0
 
   constructor(level = 0) { this.level = level }
 
-  resetSamples() { this.duration = 0; this.slowDuration = 0 }
+  resetSamples() { this.duration = 0; this.slowDuration = 0; this.strikes = 0 }
 
   observe(frameGap: number, workMs: number): boolean {
     const sample = Math.min(250, Math.max(0, frameGap))
@@ -26,8 +29,11 @@ export class RenderGovernor {
     if (frameGap > budget * 1.5 || workMs > budget * 0.8) this.slowDuration += sample
     if (this.duration < 1800) return false
     const overloaded = this.slowDuration / this.duration > 0.4
-    this.resetSamples()
-    if (!overloaded || this.level === PROFILES.length - 1) return false
+    this.duration = 0
+    this.slowDuration = 0
+    this.strikes = overloaded ? this.strikes + 1 : 0
+    if (this.strikes < 2 || this.level === PROFILES.length - 1) return false
+    this.strikes = 0
     this.level += 1
     return true
   }
@@ -130,12 +136,18 @@ let dispatching = false
 let lastNativeTime = 0
 let lastDrawTime = Number.NEGATIVE_INFINITY
 let lastWorkMs = 0
+// Frames aren't judged until the page has settled: the first seconds after it
+// opens (or comes back to the front) are busy building land, decoding sound
+// and drawing for the first time, and say nothing about the device.
+const SETTLE_MS = 8_000
+let settledAt = -1
 const callbacks = new Map<number, FrameRequestCallback>()
 
 function resetFrameTiming() {
   lastNativeTime = 0
   lastDrawTime = Number.NEGATIVE_INFINITY
   lastWorkMs = 0
+  settledAt = -1
   governor.resetSamples()
 }
 
@@ -150,7 +162,8 @@ function schedule() {
 function frame(time: number) {
   nativeFrame = 0
   if (!worldClock.manual && document.visibilityState === 'hidden') { resetFrameTiming(); return }
-  if (!worldClock.manual && lastNativeTime && governor.observe(time - lastNativeTime, lastWorkMs)) publishBudget()
+  if (settledAt < 0) settledAt = time + SETTLE_MS
+  if (!worldClock.manual && lastNativeTime && time >= settledAt && governor.observe(time - lastNativeTime, lastWorkMs)) publishBudget()
   lastNativeTime = time
   lastWorkMs = 0
   const interval = 1000 / PROFILES[governor.level].fps

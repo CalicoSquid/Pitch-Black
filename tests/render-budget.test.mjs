@@ -23,6 +23,10 @@ test('sustained missed deadlines reduce quality; healthy and isolated slow frame
   assert.equal(slow.level, 2)
   for (let i = 0; i < 600; i++) slow.observe(1000 / 60, 1)
   assert.equal(slow.level, 2, 'idle time cannot re-enable a known expensive profile')
+  const hiccup = new RenderGovernor()
+  for (let i = 0; i < 30; i++) hiccup.observe(60, 30) // one slow window...
+  for (let i = 0; i < 600; i++) hiccup.observe(1000 / 60, 2) // ...then fine
+  assert.equal(hiccup.level, 0, 'one slow stretch does not lower quality')
   const background = new RenderGovernor()
   for (let i = 0; i < 15; i++) background.observe(100, 80)
   background.resetSamples()
