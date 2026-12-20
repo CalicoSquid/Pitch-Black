@@ -6,6 +6,8 @@
   // Only the live site: skip dev, deploy previews, recordings and visitors who opt out.
   if (!TOKEN || (host !== 'thisquiet.world' && host !== 'www.thisquiet.world') ||
       navigator.globalPrivacyControl || navigator.doNotTrack === '1' ||
+      // A doorway page's live window is the homepage in an iframe: the doorway already counted the visit.
+      /(?:^|[?&])embed=1(?:&|$)/.test(location.search) ||
       document.querySelector('script[data-cf-beacon]')) return
   var s = document.createElement('script')
   s.defer = true
