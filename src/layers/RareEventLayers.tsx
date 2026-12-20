@@ -6,12 +6,13 @@ import { surfaceYAt, worldBaseY } from '../world/worldState'
 import { publishAmbientOwlHoot } from '../world/ambientLifeSignal'
 import { worldClock } from '../world/worldClock'
 import { reflectMeteor, type MeteorOnWater } from '../world/meteorReflection'
-import { drawOwlEyes, owlBlinkOpen, owlEyeLift } from './owlEyes'
+import { drawOwlEyes, owlBlinkOpen, owlEyeLift, type OwlEyes } from './owlEyes'
 import { drawOwlUfo, OWL_UFO_MS } from './owlUfo'
 import { onOwlStartle, owlReacts } from './owlMind'
 import { drawFireworks, drawSleigh, fireworkShow, FIREWORK_SOUND_DELAY, FIREWORKS_MS, playFireworkSound, playSleighBells, primeSleighBells, SLEIGH_MS } from './seasonal'
 
 import { holdLandLight } from '../world/landLight'
+import { owlWearsHat } from '../world/christmas'
 import { lakeTopY, owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
 
 export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-storm' | 'ground-fog' | 'impossible-star' | 'owl' | 'owl-army' | 'owl-ufo' | 'sleigh' | 'fireworks'
@@ -806,14 +807,76 @@ function drawOwl(ctx: CanvasRenderingContext2D, width: number, height: number, e
 
   // The owl watches whatever is happening (the train, a balloon, a meteor,
   // the walker) and startles at lightning; see owlMind.
-  drawOwlEyes(ctx, owlReacts({
+  const eyes = owlReacts({
     key: `owl-${id}`,
     id,
     elapsed,
     width,
     height,
     eyes: { x: centerX + shift * 0.63, y: centerY, spacing, rx: eyeRadiusX, alpha, openLeft: leftOpen, openRight: rightOpen },
-  }))
+  })
+  drawOwlEyes(ctx, eyes)
+  if (owlWearsHat(id)) drawSantaHat(ctx, eyes, presence, elapsed)
+}
+
+/**
+ * The owl's Santa hat, Christmas only (christmas.ts): a dim red cone set at a
+ * jaunty angle on the unseen head, its white trim and bobble catching what
+ * little light there is. It turns with the head, and the bobble swings a
+ * little when the owl looks round.
+ */
+function drawSantaHat(ctx: CanvasRenderingContext2D, eyes: OwlEyes, presence: number, elapsed: number) {
+  const u = eyes.spacing
+  const turn = Math.max(-1, Math.min(1, eyes.turn ?? 0))
+  const lookX = Math.max(-1, Math.min(1, eyes.lookX ?? 0))
+  // The head is a little wider than the eyes, its crown a little above them.
+  const cx = eyes.x + turn * u * 0.35
+  const brimY = eyes.y - u * 0.62
+  const halfBrim = u * 0.82 * (1 - Math.abs(turn) * 0.12)
+  const tilt = -0.16 + turn * 0.12
+  const swing = Math.sin(elapsed * 0.0024) * 0.08 + lookX * 0.12
+  const alpha = presence * 0.9
+
+  ctx.save()
+  ctx.translate(cx, brimY)
+  ctx.rotate(tilt)
+  // The cone: up from the brim, flopping over to one side.
+  const tipX = u * (0.95 + swing)
+  const tipY = -u * 0.85
+  ctx.fillStyle = `rgba(150, 34, 38, ${(0.5 * alpha).toFixed(3)})`
+  ctx.beginPath()
+  ctx.moveTo(-halfBrim * 0.92, 0)
+  ctx.quadraticCurveTo(-halfBrim * 0.55, -u * 1.25, u * 0.2, -u * 1.22)
+  ctx.quadraticCurveTo(tipX * 0.8, -u * 1.2, tipX, tipY)
+  ctx.quadraticCurveTo(u * 0.45, -u * 0.86, halfBrim * 0.92, 0)
+  ctx.closePath()
+  ctx.fill()
+  // A faint sheen where the moon catches the fold.
+  ctx.strokeStyle = `rgba(214, 92, 88, ${(0.22 * alpha).toFixed(3)})`
+  ctx.lineWidth = Math.max(0.6, u * 0.07)
+  ctx.beginPath()
+  ctx.moveTo(-halfBrim * 0.5, -u * 0.55)
+  ctx.quadraticCurveTo(-halfBrim * 0.25, -u * 1.08, u * 0.25, -u * 1.12)
+  ctx.stroke()
+  // The white trim.
+  ctx.fillStyle = `rgba(226, 222, 214, ${(0.55 * alpha).toFixed(3)})`
+  ctx.beginPath()
+  ctx.roundRect(-halfBrim, -u * 0.2, halfBrim * 2, u * 0.32, u * 0.16)
+  ctx.fill()
+  // The bobble, with a little glow of its own.
+  const bob = { x: tipX + u * 0.05, y: tipY + u * 0.1 }
+  const glow = ctx.createRadialGradient(bob.x, bob.y, 0, bob.x, bob.y, u * 0.55)
+  glow.addColorStop(0, `rgba(240, 236, 228, ${(0.16 * alpha).toFixed(3)})`)
+  glow.addColorStop(1, 'rgba(240, 236, 228, 0)')
+  ctx.fillStyle = glow
+  ctx.beginPath()
+  ctx.arc(bob.x, bob.y, u * 0.55, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = `rgba(232, 228, 220, ${(0.62 * alpha).toFixed(3)})`
+  ctx.beginPath()
+  ctx.arc(bob.x, bob.y, u * 0.2, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
 }
 
 

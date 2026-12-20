@@ -16,6 +16,7 @@ import { loadPitchAudioAsset } from '../audio/audioAssets'
 import { getPitchAudio, getPitchAudioTransientGeneration, getPitchAudioTransientOutput } from '../audio/pitchAudio'
 import { distantRidgeY, skylineY } from '../world/distantLandscape'
 import { holdLandLight } from '../world/landLight'
+import { sleighDrops } from '../world/christmas'
 
 export const SLEIGH_MS = 24_000
 export const FIREWORKS_MS = 84_000
@@ -202,6 +203,8 @@ export function drawSleigh(ctx: CanvasRenderingContext2D, width: number, height:
   ctx.fill()
   ctx.restore()
 
+  if (sleighDrops(id)) drawDropped(ctx, width, height, elapsed, id, flight, u, presence)
+
   const lantern = { x: sleighAt.x + facing * u * 1.35, y: sleighAt.y - u * 0.55 + Math.sin(elapsed * 0.006) * u * 0.08 }
   const warm = ctx.createRadialGradient(lantern.x, lantern.y, 0, lantern.x, lantern.y, u * 3.2)
   warm.addColorStop(0, `rgba(255,214,140,${0.36 * presence})`)
@@ -216,6 +219,104 @@ export function drawSleigh(ctx: CanvasRenderingContext2D, width: number, height:
   ctx.arc(lantern.x, lantern.y, Math.max(0.8, u * 0.14), 0, Math.PI * 2)
   ctx.fill()
 
+  ctx.restore()
+}
+
+// Something falls off the sleigh (christmas.ts): a small warm light tumbling
+// down from the sack, slipping behind the far hills, and glowing there a
+// while, softer and softer, until the snow has it.
+
+type Drop = { at: number; points: { t: number; x: number; y: number }[]; landX: number; landY: number; landedAt: number }
+
+const dropCache = new Map<string, Drop>()
+
+function droppedPath(width: number, height: number, id: number, flight: SleighFlight, u: number): Drop {
+  const key = `${id}:${width}x${height}`
+  const cached = dropCache.get(key)
+  if (cached) return cached
+  // Somewhere over the middle of the crossing.
+  const at = SLEIGH_ENTER + SLEIGH_CROSS * (0.3 + hashFrac(id * 2.9 + 0.4) * 0.22)
+  const span = width * 1.24
+  const start = sleighPoint(flight, width, height, (at - SLEIGH_ENTER) / SLEIGH_CROSS - (13.2 * u + u) / span)
+  // It leaves with the sleigh's speed, slows in the air, and falls.
+  let vx = flight.direction * span / SLEIGH_CROSS * 1000 * 0.8
+  let vy = -height * 0.012
+  const gravity = height * 0.085
+  let x = start.x
+  let y = start.y - u * 0.6
+  const points = [{ t: 0, x, y }]
+  const step = 0.05
+  let t = 0
+  for (let i = 0; i < 200; i += 1) {
+    vx *= Math.exp(-step / 1.6)
+    vy += gravity * step
+    x += vx * step
+    y += vy * step
+    t += step
+    points.push({ t: t * 1000, x, y })
+    // Gone behind the ridge, a little way down the far side.
+    if (y > skylineY(x, width, height) + u * 2.5) break
+  }
+  const last = points[points.length - 1]
+  const drop = { at, points, landX: last.x, landY: skylineY(last.x, width, height), landedAt: at + last.t }
+  if (dropCache.size > 16) dropCache.clear()
+  dropCache.set(key, drop)
+  return drop
+}
+
+function drawDropped(ctx: CanvasRenderingContext2D, width: number, height: number, elapsed: number, id: number, flight: SleighFlight, u: number, presence: number) {
+  const drop = droppedPath(width, height, id, flight, u)
+  if (elapsed < drop.at) return
+  ctx.save()
+  clipToSky(ctx, width, height)
+  ctx.globalCompositeOperation = 'screen'
+  const age = elapsed - drop.at
+  const { points } = drop
+  if (elapsed < drop.landedAt + 400) {
+    const index = Math.min(points.length - 1, Math.floor(age / 50))
+    const here = points[index]
+    // A short trail of sparks behind it.
+    for (let k = 1; k <= 8; k += 1) {
+      const back = points[Math.max(0, index - k)]
+      const a = presence * 0.32 * (1 - k / 9) * (0.6 + 0.4 * hashFrac(index * 1.7 + k))
+      ctx.fillStyle = `rgba(255,214,150,${a.toFixed(3)})`
+      const size = Math.max(0.6, u * 0.12)
+      ctx.fillRect(back.x - size / 2, back.y - size / 2, size, size)
+    }
+    // The thing itself, turning over as it falls: its light swings.
+    const tumble = 0.7 + 0.3 * Math.sin(age * 0.012)
+    const radius = u * 1.6
+    const glow = ctx.createRadialGradient(here.x, here.y, 0, here.x, here.y, radius)
+    glow.addColorStop(0, `rgba(255,206,130,${(0.45 * presence * tumble).toFixed(3)})`)
+    glow.addColorStop(0.4, `rgba(255,150,90,${(0.12 * presence * tumble).toFixed(3)})`)
+    glow.addColorStop(1, 'rgba(255,140,80,0)')
+    ctx.fillStyle = glow
+    ctx.beginPath()
+    ctx.arc(here.x, here.y, radius, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = `rgba(255,236,196,${(0.9 * presence).toFixed(3)})`
+    ctx.beginPath()
+    ctx.arc(here.x, here.y, Math.max(0.8, u * 0.16), 0, Math.PI * 2)
+    ctx.fill()
+  }
+  // Landed: a glow from behind the hill, then less of it, and less, as the
+  // snow covers it over.
+  const since = elapsed - drop.landedAt
+  if (since > 0) {
+    const rise = smoothStep(since / 700)
+    const fade = Math.pow(clamp01(1 - since / 9_500), 1.6)
+    const flicker = 0.85 + 0.15 * Math.sin(since * 0.009 + id) * Math.sin(since * 0.0041)
+    const level = rise * fade * flicker * presence
+    if (level > 0.002) {
+      const radius = u * (5 + 2 * fade)
+      const glow = ctx.createRadialGradient(drop.landX, drop.landY + u * 1.2, 0, drop.landX, drop.landY + u * 1.2, radius)
+      glow.addColorStop(0, `rgba(255,196,120,${(0.34 * level).toFixed(3)})`)
+      glow.addColorStop(0.45, `rgba(255,160,96,${(0.1 * level).toFixed(3)})`)
+      glow.addColorStop(1, 'rgba(255,150,90,0)')
+      ctx.fillStyle = glow
+      ctx.fillRect(drop.landX - radius, drop.landY + u * 1.2 - radius, radius * 2, radius * 2)
+    }
+  }
   ctx.restore()
 }
 

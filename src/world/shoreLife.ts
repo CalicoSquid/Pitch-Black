@@ -1,5 +1,7 @@
 import { cabinSpot, clamp01, lakeTopY, seededFrac, shoreCoverY, shoreTrackY, shoreTreesPath, smoothStep } from './distantLandscape'
 import { ambientTrainSignal } from './ambientLifeSignal'
+import { festiveTrain } from './christmas'
+import { worldClock } from './worldClock'
 
 /**
  * Life on the far shore, told only in light: a night train running along the
@@ -17,6 +19,10 @@ let trainScratch: HTMLCanvasElement | null = null
 export const shoreTest = { eyes: false }
 
 type TrainWindow = { x: number; y: number; glow: number }
+type Bulb = { x: number; y: number; rgb: string; level: number }
+
+/** Christmas lights: red, gold, green, blue, warm white. */
+const BULBS = ['255, 82, 72', '255, 200, 90', '110, 220, 120', '120, 160, 255', '255, 236, 210']
 
 function trainScale(height: number) {
   return Math.max(0.62, Math.min(1.25, height / 1080))
@@ -106,6 +112,38 @@ export function drawShoreTrain(ctx: CanvasRenderingContext2D, width: number, hei
     }
   }
 
+  // At Christmas, some trains have coloured lights strung along their roofs,
+  // twinkling in turn (christmas.ts).
+  const bulbs: Bulb[] = []
+  if (festiveTrain(signal.id, worldClock.wallNow())) {
+    const seconds = now / 1000
+    const pitch = 3.2 * s
+    for (let car = 0; car <= coaches; car++) {
+      const isLoco = car === 0
+      const start = isLoco ? 0 : locoLength + gap + (car - 1) * (coachLength + gap)
+      const length = isLoco ? locoLength * 0.7 : coachLength
+      for (let along_ = pitch * 0.5; along_ < length; along_ += pitch) {
+        const x = along(start + along_ + (isLoco ? locoLength * 0.3 : 0))
+        if (x < -10 || x > width + 10) continue
+        const index = bulbs.length
+        const top = shoreTrackY(x, width, height) - bodyHeight
+        // A gentle chase: each colour brightens in its turn.
+        const turn = 0.5 + 0.5 * Math.sin(seconds * 1.4 - (index % 5) * 1.257)
+        bulbs.push({ x, y: top - 0.6 * s + Math.sin(along_ * 0.9) * 0.35 * s, rgb: BULBS[index % BULBS.length], level: 0.45 + 0.55 * turn })
+      }
+    }
+    for (const bulb of bulbs) {
+      const r = 3.2 * s
+      const halo = t.createRadialGradient(bulb.x, bulb.y, 0, bulb.x, bulb.y, r)
+      halo.addColorStop(0, `rgba(${bulb.rgb}, ${(0.16 * bulb.level).toFixed(3)})`)
+      halo.addColorStop(1, `rgba(${bulb.rgb}, 0)`)
+      t.fillStyle = halo
+      t.fillRect(bulb.x - r, bulb.y - r, r * 2, r * 2)
+      t.fillStyle = `rgba(${bulb.rgb}, ${(0.9 * bulb.level).toFixed(3)})`
+      t.fillRect(bulb.x - 0.65 * s, bulb.y - 0.65 * s, 1.3 * s, 1.3 * s)
+    }
+  }
+
   const visible = (x: number, y: number) => shoreCoverY(x, width, height) >= y + 0.5
 
   // A warm haze along the lit carriages.
@@ -177,6 +215,15 @@ export function drawShoreTrain(ctx: CanvasRenderingContext2D, width: number, hei
       ctx.fillStyle = `rgba(${WINDOW}, ${a.toFixed(3)})`
       ctx.fillRect(w.x - 1.3 * s + wobble, y, 2.6 * s, (1.1 + ice * 1.6) * s)
     }
+  }
+  for (const bulb of bulbs) {
+    if (!visible(bulb.x, bulb.y)) continue
+    const mirrorY = lakeTop + (lakeTop - bulb.y) * 0.9
+    const wobble = Math.sin(seconds * 1.6 + bulb.x * 0.07) * 1.4 * (1 - ice * 0.8) * (1 + chop)
+    const a = alpha * bulb.level * calm * 0.22
+    if (a < 0.004) continue
+    ctx.fillStyle = `rgba(${bulb.rgb}, ${a.toFixed(3)})`
+    ctx.fillRect(bulb.x - 0.9 * s + wobble, mirrorY, 1.8 * s, (1 + ice * 1.6) * s)
   }
   if (visible(noseX, lampY)) {
     const mirrorY = lakeTop + (lakeTop - lampY) * 0.9
@@ -357,4 +404,98 @@ export function drawCabinLights(ctx: CanvasRenderingContext2D, width: number, he
 
 export function shoreLifeActive(now: number, testEvery?: number) {
   return ambientTrainSignal.active || cabinLightsAt(now, testEvery) !== null
+}
+
+/**
+ * Christmas by the cabin (christmas.ts): a little tree beside it strung with
+ * coloured lights, a star on top, twinkling slowly all night, and its colours
+ * doubled faintly in the lake. The tree itself is as black as the land; only
+ * its lights show.
+ */
+type TreeBulb = { dx: number; dy: number; rgb: string; phase: number }
+let treeBulbs: TreeBulb[] | null = null
+
+function treeLayout(): TreeBulb[] {
+  if (treeBulbs) return treeBulbs
+  const bulbs: TreeBulb[] = []
+  // Garlands draped across a cone: each row wider than the one above it,
+  // sagging a little in the middle.
+  const rows = 5
+  let n = 0
+  for (let row = 0; row < rows; row++) {
+    const f = (row + 1) / rows
+    const count = row + 2
+    for (let k = 0; k < count; k++) {
+      const across = (k / (count - 1) - 0.5) * f * 0.86
+      const sag = (1 - Math.pow(across / (f * 0.43 || 1), 2)) * 0.045
+      const jitter = (seededFrac(n * 3.9 + 1.7) - 0.5) * 0.03
+      bulbs.push({ dx: across + jitter, dy: 0.08 + f * 0.82 + sag - (k % 2) * 0.02, rgb: BULBS[n % 4], phase: seededFrac(n * 7.31 + 2.2) * Math.PI * 2 })
+      n++
+    }
+  }
+  treeBulbs = bulbs
+  return bulbs
+}
+
+export function drawCabinTree(ctx: CanvasRenderingContext2D, width: number, height: number, chop: number, ice: number, now: number) {
+  const cabin = cabinSpot(width, height)
+  const treeHeight = cabin.size * 2.1
+  const baseX = cabin.x - cabin.size * 2.3
+  const baseY = cabin.y
+  const topY = baseY - treeHeight
+  const treeWidth = treeHeight * 0.68
+  const lakeTop = lakeTopY(width, height)
+  const seconds = now / 1000
+  const dot = Math.max(0.8, cabin.size * 0.075)
+  ctx.save()
+  // The tree's shape, black on black: it only hides what's behind it.
+  ctx.fillStyle = '#000'
+  ctx.beginPath()
+  ctx.moveTo(baseX, topY)
+  ctx.lineTo(baseX + treeWidth / 2, baseY - treeHeight * 0.06)
+  ctx.lineTo(baseX - treeWidth / 2, baseY - treeHeight * 0.06)
+  ctx.closePath()
+  ctx.fill()
+  ctx.globalCompositeOperation = 'lighter'
+  for (const bulb of treeLayout()) {
+    const x = baseX + bulb.dx * treeWidth
+    const y = topY + bulb.dy * treeHeight
+    // Each light breathes on its own slow cycle.
+    const level = 0.5 + 0.5 * Math.sin(seconds * 0.7 + bulb.phase)
+    const glow = 0.4 + level * 0.6
+    const r = dot * 3.2
+    const halo = ctx.createRadialGradient(x, y, 0, x, y, r)
+    halo.addColorStop(0, `rgba(${bulb.rgb}, ${(0.14 * glow).toFixed(3)})`)
+    halo.addColorStop(1, `rgba(${bulb.rgb}, 0)`)
+    ctx.fillStyle = halo
+    ctx.fillRect(x - r, y - r, r * 2, r * 2)
+    ctx.fillStyle = `rgba(${bulb.rgb}, ${(0.85 * glow).toFixed(3)})`
+    ctx.fillRect(x - dot / 2, y - dot / 2, dot, dot)
+    // A speck of each colour on the water.
+    const mirrorY = lakeTop + (lakeTop - y) * 0.9
+    const wobble = Math.sin(seconds * 1.2 + x * 0.3) * 1.1 * (1 - ice * 0.8) * (1 + chop)
+    ctx.fillStyle = `rgba(${bulb.rgb}, ${(0.16 * glow * (1 - chop * 0.6)).toFixed(3)})`
+    ctx.fillRect(x - dot + wobble, mirrorY, dot * 2, 1.1 + ice * 1.4)
+  }
+  // The star on top.
+  const shine = 0.85 + 0.15 * Math.sin(seconds * 0.9)
+  const starR = dot * 5
+  const star = ctx.createRadialGradient(baseX, topY, 0, baseX, topY, starR)
+  star.addColorStop(0, `rgba(255, 226, 150, ${(0.3 * shine).toFixed(3)})`)
+  star.addColorStop(1, 'rgba(255, 226, 150, 0)')
+  ctx.fillStyle = star
+  ctx.fillRect(baseX - starR, topY - starR, starR * 2, starR * 2)
+  ctx.fillStyle = `rgba(255, 236, 180, ${(0.95 * shine).toFixed(3)})`
+  ctx.beginPath()
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + k * Math.PI / 5
+    const rr = k % 2 === 0 ? dot * 1.5 : dot * 0.6
+    ctx.lineTo(baseX + Math.cos(a) * rr, topY + Math.sin(a) * rr)
+  }
+  ctx.closePath()
+  ctx.fill()
+  const starMirror = lakeTop + (lakeTop - topY) * 0.9
+  ctx.fillStyle = `rgba(255, 226, 150, ${(0.2 * shine * (1 - chop * 0.6)).toFixed(3)})`
+  ctx.fillRect(baseX - dot * 1.4, starMirror, dot * 2.8, 1.2 + ice * 1.4)
+  ctx.restore()
 }

@@ -6,6 +6,7 @@ import { pitchWorld } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
 import { getWorldPlan } from '../world/worldSeed'
 import { recordSighting } from '../world/nightLog'
+import { christmasSeason, giveOwlHat, OWL_HAT_GAP } from '../world/christmas'
 import {
   isClearSky,
   isHeroKind,
@@ -335,6 +336,13 @@ export function useAliveWorld({
 
     // Show one planned moment, if this screen can. Anything it can't show is
     // simply missed: the world doesn't hold events back for later.
+    // In the season, the first owl of a night wears a Santa hat (christmas.ts).
+    const dressForSeason = (event: PlannedEvent) => {
+      if (event.type !== 'rare' || event.rare !== 'owl' || !christmasSeason(event.at)) return
+      const earlier = plan.eventsBetween(event.at - OWL_HAT_GAP, event.at)
+      if (!earlier.some((other) => other.type === 'rare' && other.rare === 'owl')) giveOwlHat(event.id)
+    }
+
     const present = (event: PlannedEvent, now: number) => {
       if (presented.has(event.id)) return
       presented.add(event.id)
@@ -377,6 +385,7 @@ export function useAliveWorld({
       if (event.type === 'rare') {
         if (!rareFitsPhase(event.rare, shownPhase)) return
         if (event.rare === 'ground-fog' && (!autonomousRef.current || pitchWorld.wetness < 0.10)) return
+        dressForSeason(event)
         if (emitRareEvent(event.rare, event.id)) {
           plannedEnd.set(event.id, event.endsAt)
           if (isNotable(event)) recordSighting(event.id, event.at)
@@ -463,6 +472,7 @@ export function useAliveWorld({
       replays += 1
       if (event.type === 'rare') {
         rareEventsRef.current = []
+        dressForSeason(event)
         if (!emitRareEvent(event.rare, event.id)) return false
         const next = rareEventsRef.current.map((shown) => shown.id === event.id ? { ...shown, replay: replays } : shown)
         rareEventsRef.current = next

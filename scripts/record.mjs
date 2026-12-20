@@ -162,7 +162,16 @@ function slices(workers = Number(args.workers)) {
 
 const SAMPLES_PER_FRAME = 1600 // 48 kHz / 30 fps
 
+// The Christmas midnight bells aren't in the plan: they ring at the browser's
+// local midnight going into 25 December (src/alive/ChristmasBells.tsx), and
+// last about a minute and a half. The browser here keeps this machine's zone.
+function christmasBellsNear(time) {
+  const midnight = new Date(new Date(time).getFullYear(), 11, 25).getTime()
+  return time > midnight - 10_000 && time < midnight + 100_000
+}
+
 function quietAt(time) {
+  if (christmasBellsNear(time)) return false
   if (world.isStormy(plan.weatherAt(time).phase) || world.isStormy(plan.weatherAt(time + 8_000).phase)) return false
   return plan.worldAt(time).active.length === 0 && plan.eventsBetween(time, time + 8_000).length === 0
 }

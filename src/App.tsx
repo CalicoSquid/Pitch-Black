@@ -9,6 +9,7 @@ import './App.css'
 import { AliveSkyEvents, ShowerMeteors } from './alive/AliveSkyEvents'
 import { AliveNightSky } from './alive/AliveNightSky'
 import { AliveAmbience } from './alive/AliveAmbience'
+import { ChristmasBells } from './alive/ChristmasBells'
 import { AmbientLifeLayer } from './alive/AmbientLifeLayer'
 import { useAliveWorld } from './alive/useAliveWorld'
 import type { AlivePhase, AliveSkyEvent, AmbientLifeEvent, ShowerMeteorOnScreen } from './alive/useAliveWorld'
@@ -1325,6 +1326,7 @@ function App() {
           soundOn={soundOn}
           phase={testMode === 'train' || testMode === 'owl' || testMode === 'night' ? 'calm' : testMode === 'rain' || testMode === 'heavy-rain' ? 'rain' : alivePhase}
         />
+        <ChristmasBells soundOn={soundOn} />
         <SunriseLayer
           level={sunrise.visualLevel}
           progress={sunrise.visualFraction}

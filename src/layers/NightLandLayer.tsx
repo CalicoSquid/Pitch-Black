@@ -4,7 +4,8 @@ import { drawDistantDepth, drawLandSilhouette, lakeTopY, skylineY, fbm2D, seeded
 import { lakeSignal, landLightAt } from '../world/landLight'
 import { pitchWorld, worldBaseY } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
-import { cabinLightsAt, drawCabinLights, drawShoreTrain, shoreLifeActive } from '../world/shoreLife'
+import { cabinLightsAt, drawCabinLights, drawCabinTree, drawShoreTrain, shoreLifeActive } from '../world/shoreLife'
+import { treeIsUp } from '../world/christmas'
 import { useMoon } from '../ui/useMoon'
 import { meteorsOnWater, type MeteorOnWater } from '../world/meteorReflection'
 import type { Scene } from '../types'
@@ -535,6 +536,7 @@ export function NightLandLayer({ moonVisible, visible, scene, forceGlimpse = fal
       drawRipples(lctx, width, height, moonOnWater, ripples, now)
       drawFireOnWater(lctx, width, height, fire, water.ice, now)
       drawMeteorsOnWater(lctx, width, height, meteors, water, now)
+      if (treeIsUp(worldClock.wallNow())) drawCabinTree(lctx, width, height, water.chop, water.ice, now)
       if (shore) {
         const cabin = cabinLightsAt(now, cabinEvery)
         if (cabin) drawCabinLights(lctx, width, height, cabin, water.chop, water.ice, now)
