@@ -3,8 +3,8 @@
 //   - Something falls off some sleighs: a glow that drops behind the far
 //     hills and slowly goes out there (layers/seasonal.ts).
 //   - About once a night, the owl wears a Santa hat (RareEventLayers).
-//   - A little tree with coloured lights stands by the cabin across the lake
-//     (shoreLife.ts), from 17 December to Twelfth Night.
+//   - A little tree with coloured lights stands in the woods across the lake,
+//     away from the cabin (shoreLife.ts), from 17 December to Twelfth Night.
 //   - Some trains run with coloured lights strung along their roofs, and on
 //     Christmas Eve all of them do (shoreLife.ts).
 //   - At midnight going into Christmas Day, far-off church bells count
@@ -43,7 +43,7 @@ export function christmasEveNight(time: number) {
   return time >= utc(year, 12, 24, 15) && time < utc(year, 12, 25, 9)
 }
 
-/** The tree by the cabin is up from 17 December until Twelfth Night (6 January). */
+/** The tree across the lake is up from 17 December until Twelfth Night (6 January). */
 export function treeIsUp(time: number) {
   const year = new Date(time).getUTCFullYear()
   return time >= utc(year, 12, 17) || time < utc(year, 1, 6, 12)

@@ -299,6 +299,12 @@ export function shoreTrackY(x: number, width: number, height: number) {
   return g.track[Math.max(0, Math.min(g.track.length - 1, Math.round(x)))]
 }
 
+/** The near shore's ground at x (the foot of its trees). */
+export function nearGroundY(x: number, width: number, height: number) {
+  const g = geometryFor(width, height)
+  return g.ground.near[Math.max(0, Math.min(g.ground.near.length - 1, Math.round(x)))]
+}
+
 /** Top of the near shore's trees at x: anything behind them and below this is hidden. */
 export function shoreCoverY(x: number, width: number, height: number) {
   const g = geometryFor(width, height)

@@ -1,6 +1,6 @@
 // When the far-off church bells ring (the sound is audio/christmasBells.ts):
 // at the listener's midnight going into Christmas Day, if the page is open
-// then. ?test=bells rings them every two minutes.
+// then. ?test=bells rings them as soon as sound is on, then every two minutes.
 
 import { useEffect, useRef } from 'react'
 import { playChristmasBells } from '../audio/christmasBells'
@@ -18,23 +18,18 @@ export function ChristmasBells({ soundOn }: { soundOn: boolean }) {
   useEffect(() => {
     const test = new URLSearchParams(window.location.search).get('test') === 'bells'
     let rungFor = Number.NaN
-    const startedAt = worldClock.wallNow()
+    let nextTest = 0
     const check = () => {
       const now = worldClock.wallNow()
       if (test) {
-        const turn = Math.floor((now - startedAt - 3_000) / TEST_EVERY)
-        if (turn >= 0 && turn !== rungFor) {
-          rungFor = turn
-          playChristmasBells(soundRef.current)
-        }
+        // As soon as there's sound to hear them with, then every two minutes.
+        if (now >= nextTest && playChristmasBells(soundRef.current)) nextTest = now + TEST_EVERY
         return
       }
       const midnight = christmasMidnightNear(now)
       if (midnight === null || midnight === rungFor) return
-      if (now >= midnight && now - midnight < LATE) {
-        rungFor = midnight
-        playChristmasBells(soundRef.current)
-      }
+      // Keep trying through the first seconds, in case the sound is still waking.
+      if (now >= midnight && now - midnight < LATE && playChristmasBells(soundRef.current)) rungFor = midnight
     }
     const timer = worldClock.setInterval(check, 500)
     return () => worldClock.clearInterval(timer)

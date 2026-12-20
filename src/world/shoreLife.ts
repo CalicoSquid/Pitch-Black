@@ -1,4 +1,4 @@
-import { cabinSpot, clamp01, lakeTopY, seededFrac, shoreCoverY, shoreTrackY, shoreTreesPath, smoothStep } from './distantLandscape'
+import { cabinSpot, clamp01, lakeTopY, nearGroundY, seededFrac, shoreCoverY, shoreTrackY, shoreTreesPath, smoothStep } from './distantLandscape'
 import { ambientTrainSignal } from './ambientLifeSignal'
 import { festiveTrain } from './christmas'
 import { worldClock } from './worldClock'
@@ -407,7 +407,7 @@ export function shoreLifeActive(now: number, testEvery?: number) {
 }
 
 /**
- * Christmas by the cabin (christmas.ts): a little tree beside it strung with
+ * Christmas on the far shore (christmas.ts): a little tree in the woods strung with
  * coloured lights, a star on top, twinkling slowly all night, and its colours
  * doubled faintly in the lake. The tree itself is as black as the land; only
  * its lights show.
@@ -437,16 +437,18 @@ function treeLayout(): TreeBulb[] {
   return bulbs
 }
 
-export function drawCabinTree(ctx: CanvasRenderingContext2D, width: number, height: number, chop: number, ice: number, now: number) {
-  const cabin = cabinSpot(width, height)
-  const treeHeight = cabin.size * 2.1
-  const baseX = cabin.x - cabin.size * 2.3
-  const baseY = cabin.y
+export function drawShoreTree(ctx: CanvasRenderingContext2D, width: number, height: number, chop: number, ice: number, now: number) {
+  // It stands on its own in the shore woods east of the cabin, in front of
+  // the railway (the train passes behind these trees, never in front of it).
+  const scale = cabinSpot(width, height).size
+  const treeHeight = scale * 2.1
+  const baseX = Math.round(width * 0.87)
+  const baseY = nearGroundY(baseX, width, height) + 1
   const topY = baseY - treeHeight
   const treeWidth = treeHeight * 0.68
   const lakeTop = lakeTopY(width, height)
   const seconds = now / 1000
-  const dot = Math.max(0.8, cabin.size * 0.075)
+  const dot = Math.max(0.8, scale * 0.075)
   ctx.save()
   // The tree's shape, black on black: it only hides what's behind it.
   ctx.fillStyle = '#000'

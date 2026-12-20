@@ -118,11 +118,11 @@ function plainHunt(rows: number) {
   return out
 }
 
-/** Ring the peal, starting now. */
-export function playChristmasBells(soundOn: boolean) {
-  if (!soundOn) return
+/** Ring the peal, starting now. False if there's no sound to ring it with yet. */
+export function playChristmasBells(soundOn: boolean): boolean {
+  if (!soundOn) return false
   const ac = getPitchAudio()
-  if (!ac || ac.state !== 'running') return
+  if (!ac || ac.state !== 'running') return false
   const now = ac.currentTime + 0.05
 
   const air = ac.createBiquadFilter()
@@ -182,4 +182,5 @@ export function playChristmasBells(soundOn: boolean) {
   }
   sweep.start(now)
   sweep.stop(now + lastAt)
+  return true
 }
