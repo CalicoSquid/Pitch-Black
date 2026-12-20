@@ -27,8 +27,9 @@ export function readEntryMode(search: string): EntryMode | null {
 
 export function applyEntryMode(preferences: PitchPreferences, entryMode: EntryMode | null): PitchPreferences {
   // Picking a sky, as the sky chip does: the weather holds, the world's own
-  // moments (owls, trains, the morning card) carry on underneath.
-  const calmLayers = { moon: false, storm: false, fireflies: false }
+  // moments (owls, trains, the morning card) carry on underneath. Every sky
+  // starts under the moon.
+  const calmLayers = { moon: true, storm: false, fireflies: false }
   if (entryMode === 'rain') return { ...preferences, scene: 'rain', aliveOn: false, layers: calmLayers }
   if (entryMode === 'storm') return { ...preferences, scene: 'rain', aliveOn: false, layers: { ...calmLayers, storm: true } }
   if (entryMode === 'snow') return { ...preferences, scene: 'snow', aliveOn: false, layers: calmLayers }

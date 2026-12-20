@@ -270,7 +270,7 @@ function App() {
   const [volume, setVolume] = useState(entryPreferences.volume)
   const [aliveOn, setAliveOn] = useState(entryPreferences.aliveOn)
   const aliveRuntimeOn = aliveOn && testMode === null
-  const [layers, setLayers] = useState<LayerState>(initialPreferences.layers)
+  const [layers, setLayers] = useState<LayerState>(entryPreferences.layers)
   // Events belong to the world, not to Alive mode. Pure Black is the sole
   // opt-out; a black base with Moon/Storm/Fireflies is still a composed world.
   const manualBlack = !aliveOn && scene === 'black' && !layers.moon && !layers.storm && !layers.fireflies
@@ -555,8 +555,10 @@ function App() {
     entryWorldClaimedRef.current = true
     // Choosing a world is also the explicit "take control" gesture when Alive
     // is running. Manual composition starts clean rather than inheriting hidden
-    // overlay choices from before Alive was enabled.
-    if (aliveOn) setLayers({ moon: false, storm: false, fireflies: false })
+    // overlay choices from before Alive was enabled. Every sky starts under the
+    // moon; Moon in the picker turns it off.
+    if (aliveOn) setLayers({ moon: true, storm: false, fireflies: false })
+    else setLayers((value) => ({ ...value, moon: true }))
     setAliveOn(false)
     // This runs synchronously inside the user's click, satisfying browser audio policy
     // before any later animation frame needs meteor/thunder/fire audio.
@@ -600,7 +602,7 @@ function App() {
       setAliveOn(false)
       if (scene === 'calm') setScene('black')
       setLayers({
-        moon: layer === 'moon',
+        moon: true,
         storm: layer === 'storm',
         fireflies: layer === 'fireflies',
       })

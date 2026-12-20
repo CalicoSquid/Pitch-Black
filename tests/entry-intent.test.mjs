@@ -24,13 +24,13 @@ test('discovery entry intents apply only their advertised initial setting', () =
   assert.equal(rain.soundOn, saved.soundOn)
   assert.equal(rain.volume, saved.volume)
   assert.equal(rain.showClock, saved.showClock)
-  assert.deepEqual(rain.layers, { moon: false, storm: false, fireflies: false })
+  assert.deepEqual(rain.layers, { moon: true, storm: false, fireflies: false })
 
   // The other doorways hold their own weather the same way: the sky chip's choice.
   const storm = entry.applyEntryMode(saved, 'storm')
   assert.equal(storm.scene, 'rain')
   assert.equal(storm.aliveOn, false)
-  assert.deepEqual(storm.layers, { moon: false, storm: true, fireflies: false })
+  assert.deepEqual(storm.layers, { moon: true, storm: true, fireflies: false })
   assert.equal(entry.applyEntryMode(saved, 'snow').scene, 'snow')
   assert.equal(entry.applyEntryMode(saved, 'fire').scene, 'ember')
   for (const weather of ['storm', 'snow', 'fire']) {
