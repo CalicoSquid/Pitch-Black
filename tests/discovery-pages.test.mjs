@@ -5,86 +5,85 @@ import vm from 'node:vm'
 
 async function text(path) { return readFile(new URL(path, import.meta.url), 'utf8') }
 
-test('About remains consolidated and discovery pages are static, canonical HTML entries', async () => {
+const DOORWAYS = ['rain', 'storm', 'snow', 'fire']
+const OLD_PAGES = ['/rain-sounds', '/black-screen', '/black-screen-for-sleep', '/sleep-tools', '/sleep-timer', '/bedside-clock']
+
+test('the doorway pages are static, canonical, distinct, and open the live world in their weather', async () => {
   await assert.rejects(access(new URL('../public/about/index.html', import.meta.url)))
-  const pages = [
-    ['../rain-sounds/index.html', 'https://thisquiet.world/rain-sounds/', 'Rain Sounds for Sleep — Black Screen'],
-    ['../bedside-clock/index.html', 'https://thisquiet.world/bedside-clock/', 'Black Screen With Clock'],
-    ['../black-screen/index.html', 'https://thisquiet.world/black-screen/', 'Black Screen'],
-    ['../black-screen-for-sleep/index.html', 'https://thisquiet.world/black-screen-for-sleep/', 'Black Screen for Sleep'],
-    ['../sleep-tools/index.html', 'https://thisquiet.world/sleep-tools/', 'Free Sleep Tools — Black Screen, Rain Sounds, Sleep Timer & Night Clock'],
-    ['../sleep-timer/index.html', 'https://thisquiet.world/sleep-timer/', 'Online Sleep Timer for Rain & Ambient Sounds'],
-    ['../videos/index.html', 'https://thisquiet.world/videos/', '12-Hour Black Screen Sleep Videos'],
-  ]
   const titles = new Set()
   const descriptions = new Set()
-  for (const [path, canonical, heading] of pages) {
-    const html = await text(path)
-    assert.match(html, new RegExp(`<link rel="canonical" href="${canonical.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`))
-    assert.match(html, new RegExp(`<h1>${heading.replace('&', '&amp;')}`))
-    // The cookieless analytics beacon is the one script allowed; it boots nothing.
-    assert.doesNotMatch(html.replace('<script src="/cf-analytics.js" defer></script>', ''), /<script[^>]+(?:src=|type=["']module["'])/i, 'informational pages must not boot the app or audio engines')
+  for (const slug of [...DOORWAYS, 'videos']) {
+    const html = await text(`../${slug}/index.html`)
+    assert.match(html, new RegExp(`<link rel="canonical" href="https://thisquiet\\.world/${slug}/"`))
+    assert.match(html, /<h1>[^<]+<\/h1>/)
+    // The cookieless analytics beacon is the one script allowed; the world comes in through an iframe.
+    assert.doesNotMatch(html.replace('<script src="/cf-analytics.js" defer></script>', ''), /<script[^>]+(?:src=|type=["']module["'])/i, 'informational pages must not boot the app themselves')
     assert.match(html, /type="application\/ld\+json"/)
     const title = html.match(/<title>([^<]+)<\/title>/)?.[1]
     const description = html.match(/<meta name="description" content="([^"]+)"/i)?.[1]
     assert.ok(title && description)
     titles.add(title); descriptions.add(description)
+    if (slug === 'videos') continue
+    assert.ok(html.includes(`<iframe src="/?embed=1&amp;entry=${slug}"`), `${slug} shows its live world`)
+    assert.ok(html.includes(`href="/?entry=${slug}"`), `${slug} links into its world`)
+    for (const other of DOORWAYS.filter((o) => o !== slug)) assert.ok(html.includes(`href="/${other}/"`), `${slug} links to ${other}`)
+    // Enough real words to be worth indexing.
+    const words = html.replace(/<style>[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length
+    assert.ok(words > 250, `${slug}: ${words} words`)
   }
-  assert.equal(titles.size, pages.length)
-  assert.equal(descriptions.size, pages.length)
+  assert.equal(titles.size, DOORWAYS.length + 1)
+  assert.equal(descriptions.size, DOORWAYS.length + 1)
 })
 
-test('discovery links, sitemap, Vite entries and redirects all agree on canonical routes', async () => {
-  const [about, sitemap, vite, netlify, rain, bedside, hub, sleepTimer, black, sleepBlack, app] = await Promise.all([
-    text('../about/index.html'), text('../public/sitemap.xml'), text('../vite.config.ts'), text('../netlify.toml'),
-    text('../rain-sounds/index.html'), text('../bedside-clock/index.html'), text('../sleep-tools/index.html'), text('../sleep-timer/index.html'),
-    text('../black-screen/index.html'), text('../black-screen-for-sleep/index.html'), text('../src/App.tsx'),
+test('the homepage tells the story of the world in plain HTML, below the world', async () => {
+  const home = await text('../index.html')
+  assert.match(home, /<html lang="en" class="with-story">/)
+  assert.match(home, /<main class="tqw-story" id="story">/)
+  assert.match(home, /<h1>A little world to fall asleep to<\/h1>/)
+  for (const slug of DOORWAYS) assert.ok(home.includes(`href="/${slug}/"`))
+  assert.match(home, /scroll-snap-type:y mandatory/)
+  assert.match(home, /contain:layout paint/)
+  // Embedded and recorded views hide the story and stay out of search.
+  assert.match(home, /html\[data-embedded\] \.tqw-story/)
+  assert.match(home, /\(\?:test\|embed\|record\)=/)
+})
+
+test('sitemap, Vite entries, redirects, About and the app agree on the new routes', async () => {
+  const [about, sitemap, vite, netlify, app, entry] = await Promise.all([
+    text('../about/index.html'), text('../public/sitemap.xml'), text('../vite.config.ts'), text('../netlify.toml'), text('../src/App.tsx'), text('../src/entryIntent.ts'),
   ])
-  const routes = ['/rain-sounds/', '/bedside-clock/', '/black-screen/', '/black-screen-for-sleep/', '/sleep-tools/', '/sleep-timer/', '/videos/']
-  for (const route of routes) assert.ok(sitemap.includes(`https://thisquiet.world${route}`))
-  for (const route of ['/rain-sounds/', '/bedside-clock/', '/black-screen/', '/black-screen-for-sleep/', '/sleep-tools/', '/sleep-timer/', '/videos/']) {
-    assert.ok(about.includes(`href="${route}"`))
+  for (const route of ['/', ...DOORWAYS.map((s) => `/${s}/`), '/videos/', '/about/']) assert.ok(sitemap.includes(`<loc>https://thisquiet.world${route}</loc>`), route)
+  for (const old of OLD_PAGES) {
+    assert.ok(!sitemap.includes(old), `sitemap drops ${old}`)
+    assert.ok(!about.includes(`href="${old}`), `About drops ${old}`)
+    for (const variant of [old, `${old}/`, `${old}/index.html`]) assert.ok(netlify.includes(`from = "${variant}"`), `redirect for ${variant}`)
+    await assert.rejects(access(new URL(`..${old}/index.html`, import.meta.url)), `${old} is gone`)
   }
-  for (const entry of ['rain-sounds/index.html', 'bedside-clock/index.html', 'black-screen/index.html', 'black-screen-for-sleep/index.html', 'sleep-tools/index.html', 'sleep-timer/index.html', 'videos/index.html']) {
-    assert.ok(vite.includes(`'${entry}'`))
+  assert.match(netlify, /from = "\/rain-sounds\/"\r?\n  to = "\/rain\/"\r?\n  status = 301/)
+  assert.match(netlify, /from = "\/sleep-timer\/"\r?\n  to = "\/\?entry=sleep-timer"/)
+  assert.match(netlify, /from = "\/bedside-clock\/"\r?\n  to = "\/\?entry=clock"/)
+  for (const slug of DOORWAYS) {
+    assert.ok(vite.includes(`'${slug}/index.html'`))
+    assert.ok(about.includes(`href="/${slug}/"`))
+    assert.ok(netlify.includes(`from = "/${slug}"`))
   }
-  for (const route of ['/rain-sounds', '/bedside-clock', '/black-screen', '/black-screen-for-sleep', '/sleep-tools', '/sleep-timer', '/videos']) assert.ok(netlify.includes(`from = "${route}"`))
-  for (const route of ['/black-screen/', '/black-screen-for-sleep/', '/rain-sounds/', '/bedside-clock/', '/sleep-timer/', '/videos/']) assert.ok(hub.includes(`href="${route}"`))
-  assert.ok(app.includes('href="/sleep-tools/"'))
+  assert.ok(app.includes('href="/#story"'))
+  assert.ok(!app.includes('href="/sleep-tools/"'))
   assert.ok(app.includes("entryMode === 'sleep-timer'"))
-  assert.ok(sleepTimer.includes('href="/?entry=sleep-timer"'))
-  assert.match(sleepTimer, /30 minutes/)
-  assert.match(sleepTimer, /final minute/)
-  assert.ok(rain.includes('href="/sleep-timer/"'))
-  assert.ok(sleepBlack.includes('href="/sleep-timer/"'))
-  assert.ok(rain.includes('href="/?entry=rain"'))
-  assert.ok(bedside.includes('href="/?entry=sunrise"'))
-  assert.match(rain, /id="rain-audio"/)
-  assert.match(rain, /rain-steady-v2\.mp3/)
-  assert.match(rain, /rain-heavy-v2\.mp3/)
-  assert.match(rain, /id="blackout"/)
-  assert.match(bedside, /id="night-clock"/)
-  assert.match(bedside, /id="brightness"/)
-  assert.match(bedside, /Intl\.DateTimeFormat/)
-  assert.ok(netlify.includes('from = "/black-screen-with-clock"'))
-  assert.ok(netlify.includes('from = "/night-clock"'))
-  assert.match(black, /id="go-black"/)
-  assert.match(black, /requestFullscreen/)
-  assert.match(black, /navigator\.wakeLock\.request\('screen'\)/)
-  assert.match(sleepBlack, /id="with-clock"/)
-  assert.match(sleepBlack, /Intl\.DateTimeFormat/)
+  assert.match(entry, /'rain', 'storm', 'snow', 'fire'/)
 })
 
 test('service worker gives every static page its own cache key and never falls back to home for those routes', async () => {
   const sw = await text('../public/sw.js')
-  for (const route of ['/about/', '/rain-sounds/', '/bedside-clock/', '/sleep-tools/', '/sleep-timer/', '/black-screen/', '/black-screen-for-sleep/']) {
+  for (const route of ['/about/', ...DOORWAYS.map((s) => `/${s}/`), '/videos/']) {
     assert.ok(sw.includes(`['${route}', '${route}']`))
   }
+  for (const old of OLD_PAGES) assert.ok(!sw.includes(`'${old}/'`), `worker forgets ${old}`)
   assert.match(sw, /if \(staticCacheKey\)[\s\S]*status: 503/)
   assert.match(sw, /return caches\.match\('\/index\.html'\)/)
+  // Redirects pass straight through to the browser.
+  assert.match(sw, /response\.type === 'opaqueredirect'\) return response/)
 })
-
-
 
 test('service worker bypasses sitemap and crawler text files instead of feeding them to the SPA fallback', async () => {
   const sw = await text('../public/sw.js')
@@ -163,7 +162,7 @@ test('slashless static navigations cache under their canonical page key, never /
   const fetchHandler = handlers.get('fetch')
   assert.equal(typeof fetchHandler, 'function')
 
-  for (const route of ['/about', '/rain-sounds', '/bedside-clock', '/sleep-tools', '/sleep-timer', '/black-screen', '/black-screen-for-sleep']) {
+  for (const route of ['/about', '/rain', '/storm', '/snow', '/fire', '/videos']) {
     writes.length = 0
     const waits = []
     let responsePromise

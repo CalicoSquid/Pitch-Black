@@ -1869,6 +1869,13 @@ html[data-recording] :is(.first-visit-whisper, .shower-note, .sound-hint, .brand
 }
 html[data-recording], html[data-recording] * { cursor: none !important; }
 
+/* ?embed=1: the live window on a doorway page. The world only; the page around
+   it owns the click (its whole window is a link into the world). */
+html[data-embedded] :is(.first-visit-whisper, .shower-note, .sound-hint, .brand-whisper, .utility-panel, .control-dock, .sunrise-wake-actions, .morning-card, dialog) {
+  display: none !important;
+}
+html[data-embedded] .pitchblack { pointer-events: none; }
+
 /* The land at night: black hills and a black lake, known by what they hide and
    by the moon on the water. Sits just above the moon and stars. */
 .night-land {

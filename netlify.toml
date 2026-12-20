@@ -32,64 +32,191 @@
   status = 301
 
 [[redirects]]
-  from = "/rain-sounds"
-  to = "/rain-sounds/"
+  from = "/rain"
+  to = "/rain/"
   status = 301
+
+[[redirects]]
+  from = "/rain/index.html"
+  to = "/rain/"
+  status = 301
+
+[[redirects]]
+  from = "/storm"
+  to = "/storm/"
+  status = 301
+
+[[redirects]]
+  from = "/storm/index.html"
+  to = "/storm/"
+  status = 301
+
+[[redirects]]
+  from = "/snow"
+  to = "/snow/"
+  status = 301
+
+[[redirects]]
+  from = "/snow/index.html"
+  to = "/snow/"
+  status = 301
+
+[[redirects]]
+  from = "/fire"
+  to = "/fire/"
+  status = 301
+
+[[redirects]]
+  from = "/fire/index.html"
+  to = "/fire/"
+  status = 301
+
+# The 2026-12 restructure: the old tool pages became doorways into the world
+# (docs/SEO-PLAN.md). Each old URL, with and without its slash, goes to its
+# nearest new home.
+[[redirects]]
+  from = "/rain-sounds"
+  to = "/rain/"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/rain-sounds/"
+  to = "/rain/"
+  status = 301
+  force = true
 
 [[redirects]]
   from = "/rain-sounds/index.html"
-  to = "/rain-sounds/"
+  to = "/rain/"
   status = 301
-
-[[redirects]]
-  from = "/bedside-clock"
-  to = "/bedside-clock/"
-  status = 301
-
-[[redirects]]
-  from = "/bedside-clock/index.html"
-  to = "/bedside-clock/"
-  status = 301
+  force = true
 
 [[redirects]]
   from = "/black-screen"
-  to = "/black-screen/"
+  to = "/"
   status = 301
+  force = true
+
+[[redirects]]
+  from = "/black-screen/"
+  to = "/"
+  status = 301
+  force = true
 
 [[redirects]]
   from = "/black-screen/index.html"
-  to = "/black-screen/"
+  to = "/"
   status = 301
+  force = true
 
 [[redirects]]
   from = "/black-screen-for-sleep"
-  to = "/black-screen-for-sleep/"
+  to = "/"
   status = 301
+  force = true
+
+[[redirects]]
+  from = "/black-screen-for-sleep/"
+  to = "/"
+  status = 301
+  force = true
 
 [[redirects]]
   from = "/black-screen-for-sleep/index.html"
-  to = "/black-screen-for-sleep/"
+  to = "/"
   status = 301
+  force = true
 
 [[redirects]]
   from = "/sleep-tools"
-  to = "/sleep-tools/"
+  to = "/"
   status = 301
+  force = true
+
+[[redirects]]
+  from = "/sleep-tools/"
+  to = "/"
+  status = 301
+  force = true
 
 [[redirects]]
   from = "/sleep-tools/index.html"
-  to = "/sleep-tools/"
+  to = "/"
   status = 301
+  force = true
 
 [[redirects]]
   from = "/sleep-timer"
-  to = "/sleep-timer/"
+  to = "/?entry=sleep-timer"
   status = 301
+  force = true
+
+[[redirects]]
+  from = "/sleep-timer/"
+  to = "/?entry=sleep-timer"
+  status = 301
+  force = true
 
 [[redirects]]
   from = "/sleep-timer/index.html"
-  to = "/sleep-timer/"
+  to = "/?entry=sleep-timer"
   status = 301
+  force = true
+
+[[redirects]]
+  from = "/bedside-clock"
+  to = "/?entry=clock"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/bedside-clock/"
+  to = "/?entry=clock"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/bedside-clock/index.html"
+  to = "/?entry=clock"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/black-screen-with-clock"
+  to = "/?entry=clock"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/black-screen-with-clock/"
+  to = "/?entry=clock"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/black-screen-with-clock/index.html"
+  to = "/?entry=clock"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/night-clock"
+  to = "/?entry=clock"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/night-clock/"
+  to = "/?entry=clock"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/night-clock/index.html"
+  to = "/?entry=clock"
+  status = 301
+  force = true
 
 [[redirects]]
   from = "/videos"
@@ -101,22 +228,3 @@
   to = "/videos/"
   status = 301
 
-[[redirects]]
-  from = "/black-screen-with-clock"
-  to = "/bedside-clock/"
-  status = 301
-
-[[redirects]]
-  from = "/black-screen-with-clock/"
-  to = "/bedside-clock/"
-  status = 301
-
-[[redirects]]
-  from = "/night-clock"
-  to = "/bedside-clock/"
-  status = 301
-
-[[redirects]]
-  from = "/night-clock/"
-  to = "/bedside-clock/"
-  status = 301

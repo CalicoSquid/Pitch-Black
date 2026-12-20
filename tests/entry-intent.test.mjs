@@ -24,7 +24,26 @@ test('discovery entry intents apply only their advertised initial setting', () =
   assert.equal(rain.soundOn, saved.soundOn)
   assert.equal(rain.volume, saved.volume)
   assert.equal(rain.showClock, saved.showClock)
-  assert.equal(rain.layers, saved.layers)
+  assert.deepEqual(rain.layers, { moon: false, storm: false, fireflies: false })
+
+  // The other doorways hold their own weather the same way: the sky chip's choice.
+  const storm = entry.applyEntryMode(saved, 'storm')
+  assert.equal(storm.scene, 'rain')
+  assert.equal(storm.aliveOn, false)
+  assert.deepEqual(storm.layers, { moon: false, storm: true, fireflies: false })
+  assert.equal(entry.applyEntryMode(saved, 'snow').scene, 'snow')
+  assert.equal(entry.applyEntryMode(saved, 'fire').scene, 'ember')
+  for (const weather of ['storm', 'snow', 'fire']) {
+    const held = entry.applyEntryMode(saved, weather)
+    assert.equal(held.soundOn, saved.soundOn)
+    assert.equal(held.volume, saved.volume)
+    assert.equal(held.showClock, saved.showClock)
+    // Opening a doorway never rewrites the saved sky until the visitor touches it.
+    const persisted = entry.preferencesForEntryPersistence(held, saved, weather, false, true)
+    assert.equal(persisted.scene, saved.scene)
+    assert.equal(persisted.aliveOn, saved.aliveOn)
+    assert.deepEqual(persisted.layers, saved.layers)
+  }
 
   const clock = entry.applyEntryMode(saved, 'clock')
   assert.equal(clock.showClock, true)
@@ -62,5 +81,8 @@ test('entry query parsing ignores unrelated values', () => {
   assert.equal(entry.readEntryMode('?entry=clock&x=1'), 'clock')
   assert.equal(entry.readEntryMode('?entry=sunrise'), 'sunrise')
   assert.equal(entry.readEntryMode('?entry=sleep-timer'), 'sleep-timer')
-  assert.equal(entry.readEntryMode('?entry=storm'), null)
+  assert.equal(entry.readEntryMode('?entry=storm'), 'storm')
+  assert.equal(entry.readEntryMode('?entry=fire'), 'fire')
+  assert.equal(entry.readEntryMode('?entry=lava'), null)
+  assert.equal(entry.readEntryMode('?entry=ember'), null)
 })

@@ -13,7 +13,8 @@
     "test:browser": "playwright test",
     "test:browser:install": "playwright install chromium",
     "check": "npm run lint && npm test && npm run build",
-    "seasons": "node scripts/seasons.mjs"
+    "seasons": "node scripts/seasons.mjs",
+    "doorways": "node scripts/doorways.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.13",

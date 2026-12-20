@@ -1,14 +1,12 @@
-const CACHE_NAME = 'this-quiet-world-v1.69.1-videos'
+const CACHE_NAME = 'this-quiet-world-v2-doorways'
 const APP_SHELL = [
   '/',
   '/index.html',
   '/about/',
-  '/rain-sounds/',
-  '/bedside-clock/',
-  '/sleep-tools/',
-  '/sleep-timer/',
-  '/black-screen/',
-  '/black-screen-for-sleep/',
+  '/rain/',
+  '/storm/',
+  '/snow/',
+  '/fire/',
   '/videos/',
   '/manifest.webmanifest',
   '/favicon.svg',
@@ -20,12 +18,10 @@ const APP_SHELL = [
 
 const STATIC_NAVIGATION_CACHE_KEYS = new Map([
   ['/about/', '/about/'],
-  ['/rain-sounds/', '/rain-sounds/'],
-  ['/bedside-clock/', '/bedside-clock/'],
-  ['/sleep-tools/', '/sleep-tools/'],
-  ['/sleep-timer/', '/sleep-timer/'],
-  ['/black-screen/', '/black-screen/'],
-  ['/black-screen-for-sleep/', '/black-screen-for-sleep/'],
+  ['/rain/', '/rain/'],
+  ['/storm/', '/storm/'],
+  ['/snow/', '/snow/'],
+  ['/fire/', '/fire/'],
   ['/videos/', '/videos/'],
 ])
 
@@ -94,6 +90,9 @@ self.addEventListener('fetch', (event) => {
 
     const handled = network
       .then((response) => {
+        // A redirect (an old page moved, a missing slash): hand it back so the
+        // browser follows it, rather than mistaking it for being offline.
+        if (response.type === 'opaqueredirect') return response
         const contentType = response.headers.get('content-type') || ''
         if (!response.ok || !contentType.includes('text/html')) throw new Error('invalid navigation response')
         return response

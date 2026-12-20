@@ -10,3 +10,11 @@ export const recording = typeof window !== 'undefined'
 export const recordingSound = recording && new URLSearchParams(window.location.search).get('sound') === '1'
 
 if (recording) document.documentElement.dataset.recording = '1'
+
+// ?embed=1: the live window on a doorway page (/rain/, /fire/...). The world
+// only, like a recording, but on the real clock: no controls, words, sound or
+// morning card, nothing saved, and not counted in the shared sky.
+export const embedded = typeof window !== 'undefined'
+  && new URLSearchParams(window.location?.search ?? '').get('embed') === '1'
+
+if (embedded) document.documentElement.dataset.embedded = '1'

@@ -13,7 +13,7 @@ import { AmbientLifeLayer } from './alive/AmbientLifeLayer'
 import { useAliveWorld } from './alive/useAliveWorld'
 import type { AlivePhase, AliveSkyEvent, AmbientLifeEvent, ShowerMeteorOnScreen } from './alive/useAliveWorld'
 import type { LayerKey, LayerState, Scene } from './types'
-import { applyEntryMode, preferencesForEntryPersistence, readEntryMode, type PitchPreferences } from './entryIntent'
+import { applyEntryMode, isWeatherEntry, preferencesForEntryPersistence, readEntryMode, type PitchPreferences } from './entryIntent'
 import {
   fadePitchAudioToSilence,
   restorePitchAudioFade,
@@ -50,7 +50,7 @@ import { buildMatureDrifts, snowTest } from './world/snowDrifts'
 import { useWeatherTest } from './ui/useWeatherTest'
 import { owlPerch } from './world/distantLandscape'
 import { useShowerNote } from './ui/useShowerNote'
-import { recording, recordingSound } from './recordMode'
+import { embedded, recording, recordingSound } from './recordMode'
 import { installRecordingAudio } from './audio/recordAudio'
 
 if (recordingSound) installRecordingAudio()
@@ -242,7 +242,7 @@ function App() {
   const lanternTest = testMode === 'lantern' ? readLanternTestOptions() : { reaction: null, weather: null }
   useEffect(() => { shoreTest.eyes = testMode === 'train' }, [testMode])
   // The shared sky: real people only, so no test, recording or borrowed night joins it.
-  const sharedSkyOn = testMode === null && !recording && isVisitorsOwnWorld()
+  const sharedSkyOn = testMode === null && !recording && !embedded && isVisitorsOwnWorld()
   useSharedSky(sharedSkyOn)
   const [lanternSentAt, setLanternSentAt] = useState<number | null>(null)
   // Press and hold the sky: a warm glow gathers under the finger, then lifts
@@ -259,7 +259,11 @@ function App() {
   }, [testMode])
   const [entryMode] = useState(() => typeof window === 'undefined' ? null : readEntryMode(window.location.search))
   const [initialPreferences] = useState(loadPreferences)
-  const [entryPreferences] = useState(() => applyEntryMode(initialPreferences, entryMode))
+  // The live window on a doorway page is silent: sound starts only in the world itself.
+  const [entryPreferences] = useState(() => {
+    const preferences = applyEntryMode(initialPreferences, entryMode)
+    return embedded ? { ...preferences, soundOn: false } : preferences
+  })
   const [scene, setScene] = useState<Scene>(entryPreferences.scene)
   const [showClock, setShowClock] = useState(entryPreferences.showClock)
   const [soundOn, setSoundOn] = useState(entryPreferences.soundOn)
@@ -271,7 +275,7 @@ function App() {
   // opt-out; a black base with Moon/Storm/Fireflies is still a composed world.
   const manualBlack = !aliveOn && scene === 'black' && !layers.moon && !layers.storm && !layers.fireflies
   const worldEventsActive = testMode === null && !manualBlack
-  const showerNote = useShowerNote(worldEventsActive && !recording)
+  const showerNote = useShowerNote(worldEventsActive && !recording && !embedded)
   const lanternNotes = useLanternNotes(sharedSkyOn && worldEventsActive)
   const [showUtilities, setShowUtilities] = useState(false)
   // The sky picker opens from the sky chip on the dock.
@@ -288,7 +292,7 @@ function App() {
   const [alarmWakeLockRequested, setAlarmWakeLockRequested] = useState(false)
   const [wakeLockSupported] = useState(() => typeof navigator !== 'undefined' && 'wakeLock' in navigator)
   const [firstVisit, setFirstVisit] = useState(() => {
-    if (testMode || recording) return false
+    if (testMode || recording || embedded) return false
     if (typeof window === 'undefined') return false
     try {
       return window.localStorage.getItem(FIRST_VISIT_STORAGE_KEY) !== '1'
@@ -311,7 +315,7 @@ function App() {
   useHorizonTest(testMode === 'horizon')
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null)
   const wakeLockOwnersRef = useRef(new Set<'manual' | 'alarm'>())
-  const entryWorldClaimedRef = useRef(entryMode !== 'rain')
+  const entryWorldClaimedRef = useRef(!isWeatherEntry(entryMode))
   const entryClockClaimedRef = useRef(entryMode !== 'clock')
   const lastWorldTapRef = useRef<{ at: number; x: number; y: number } | null>(null)
   const controlsVisible = useIdleControls(4200)
@@ -472,7 +476,7 @@ function App() {
 
   // "Tap for sound": Sound is on, but the browser holds audio until the first
   // tap or key press. The hint fades on that first touch.
-  const [awaitingSoundTap, setAwaitingSoundTap] = useState(() => testMode === null && !recording && entryPreferences.soundOn)
+  const [awaitingSoundTap, setAwaitingSoundTap] = useState(() => testMode === null && !recording && !embedded && entryPreferences.soundOn)
   useEffect(() => {
     if (!awaitingSoundTap) return
     const heard = () => setAwaitingSoundTap(false)
@@ -675,11 +679,13 @@ function App() {
   }, [soundOn])
 
   useEffect(() => {
+    // A doorway page's live window never rewrites the visitor's own setup.
+    if (embedded) return
     try {
       const currentPreferences: PitchPreferences = { scene, showClock, soundOn, volume, aliveOn, layers }
       // Static discovery entries are ephemeral. Until the user deliberately
       // touches the related control, keep those fields at their saved values so
-      // opening /rain-sounds/ or /bedside-clock/ cannot silently rewrite a setup.
+      // opening /rain/ or /?entry=clock cannot silently rewrite a setup.
       const nextPreferences = preferencesForEntryPersistence(
         currentPreferences,
         initialPreferences,
@@ -855,7 +861,7 @@ function App() {
     setSunriseSetupOpen(sunrisePanelOpen)
   }, [sunrisePanelOpen, setSunriseSetupOpen])
 
-  const morningCard = useMorningCard({ enabled: testMode === null && !firstVisit && !recording, sunriseLifecycle: sunrise.runtime.lifecycle })
+  const morningCard = useMorningCard({ enabled: testMode === null && !firstVisit && !recording && !embedded, sunriseLifecycle: sunrise.runtime.lifecycle })
 
   // Adjust transient UI with the lifecycle before children render the new phase.
   const [previousSunriseLifecycle, setPreviousSunriseLifecycle] = useState(sunrise.runtime.lifecycle)
@@ -1576,10 +1582,10 @@ function App() {
               : <span className="utility-menu-state">Unavailable</span>}
           </button>
 
-          <a className="utility-menu-row utility-menu-link" href="/sleep-tools/">
+          <a className="utility-menu-row utility-menu-link" href="/#story">
             <span className="utility-menu-copy">
-              <strong>Sleep tools</strong>
-              <small>Black screen, rain and bedside clock</small>
+              <strong>What is this place?</strong>
+              <small>The world, its nights, and how to sleep with it</small>
             </span>
             <span className="utility-menu-state" aria-hidden="true">›</span>
           </a>

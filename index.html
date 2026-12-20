@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="with-story">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -17,31 +17,31 @@
     <link rel="canonical" href="https://thisquiet.world/" />
     <meta
       name="description"
-      content="Free, ad-free black screen for sleep with rain, snow, storms, embers, moonlight, fireflies, gentle night sounds, a dim bedside clock and Alive mode."
+      content="A free sleep website: a tiny night world that's always running. Rain, snow, fire and storms, owls and night trains, soft sounds and a dark screen. In the morning it tells you what you missed."
     />
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:site_name" content="This Quiet World" />
     <meta property="og:url" content="https://thisquiet.world/" />
-    <meta property="og:title" content="This Quiet World — A Living Black Screen for Sleep" />
+    <meta property="og:title" content="This Quiet World · A Little World to Fall Asleep To" />
     <meta
       property="og:description"
-      content="A free, ad-free ambient sleep world with a black screen, rain, snow, storms, embers, moonlight, fireflies, gentle night sounds and a dim bedside clock."
+      content="A tiny night world that's always running. Fall asleep to it, and in the morning it tells you what you missed. Free, no ads."
     />
     <meta property="og:image" content="https://thisquiet.world/social-preview.png" />
     <meta property="og:image:secure_url" content="https://thisquiet.world/social-preview.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="this quiet world — a dark ambient sleep screen" />
+    <meta property="og:image:alt" content="this quiet world: a little night world to fall asleep to" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="This Quiet World — A Living Black Screen for Sleep" />
+    <meta name="twitter:title" content="This Quiet World · A Little World to Fall Asleep To" />
     <meta
       name="twitter:description"
-      content="A free, ad-free ambient sleep world with a black screen, rain, snow, storms, embers, moonlight, fireflies, gentle night sounds and a dim bedside clock."
+      content="A tiny night world that's always running. Fall asleep to it, and in the morning it tells you what you missed. Free, no ads."
     />
     <meta name="twitter:image" content="https://thisquiet.world/social-preview.png" />
-    <meta name="twitter:image:alt" content="This Quiet World — a dark ambient black screen for sleep" />
+    <meta name="twitter:image:alt" content="This Quiet World: a little night world to fall asleep to" />
     <style>
       html,body,#root{width:100%;height:100%;margin:0;background:#000}
       body{overflow:hidden}
@@ -49,6 +49,32 @@
       #tqw-boot-fallback>div{max-width:560px}
       #tqw-boot-fallback strong{display:block;margin-bottom:8px;color:rgba(255,255,255,.92);font-weight:500;letter-spacing:.02em}
       #tqw-boot-fallback span{color:rgba(255,255,255,.52)}
+      /* The world fills the first screen; the story waits below it. #root holds
+         the app's fixed layers (contain: paint), so they scroll away as one.
+         Mandatory snapping springs a small nudge in the night back to the world. */
+      html.with-story{overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none}
+      html.with-story::-webkit-scrollbar{display:none}
+      html.with-story body{overflow:visible;height:auto}
+      html.with-story #root{position:relative;height:100vh;height:100dvh;contain:layout paint;scroll-snap-align:start}
+      html[data-recording],html[data-embedded]{overflow:hidden}
+      html[data-recording] .tqw-story,html[data-embedded] .tqw-story,html[data-recording] .story-cue,html[data-embedded] .story-cue{display:none}
+      .story-cue{position:absolute;top:calc(100dvh - 44px);left:22px;z-index:5;font:13px/1 Georgia,serif;letter-spacing:.1em;color:rgba(255,255,255,.34);text-decoration:none;animation:cue-away 2s ease 14s forwards}
+      .story-cue:hover,.story-cue:focus{animation:none;opacity:1;color:rgba(255,255,255,.6)}
+      @keyframes cue-away{to{opacity:0}}
+      @media (max-width:640px){.story-cue{top:calc(100dvh - 118px);left:50%;transform:translateX(-50%);white-space:nowrap}}
+      .tqw-story{scroll-snap-align:start;min-height:100dvh;background:#000;color:rgba(255,255,255,.72);font:17px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif;padding:88px clamp(22px,8vw,120px) 96px;border-top:1px solid rgba(255,255,255,.06)}
+      .tqw-story>*{max-width:680px}
+      .tqw-story .kicker{font:13px/1 Georgia,serif;letter-spacing:.12em;color:rgba(255,255,255,.34);margin:0 0 18px}
+      .tqw-story h1{font:400 clamp(34px,5vw,54px)/1.06 Georgia,serif;color:rgba(255,255,255,.9);margin:0 0 18px;letter-spacing:-.01em}
+      .tqw-story h2{font:400 21px/1.3 Georgia,serif;color:rgba(255,255,255,.84);margin:38px 0 8px}
+      .tqw-story .lead{font-size:19px;color:rgba(255,255,255,.62)}
+      .tqw-story p{margin:0 0 12px}.tqw-story ul{padding-left:20px;margin:0}.tqw-story li{margin:4px 0}
+      .tqw-story a{color:rgba(255,255,255,.82);text-underline-offset:3px}
+      .tqw-story .nights{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;max-width:760px;margin-top:14px}
+      .tqw-story .nights a{display:block;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:14px 16px;text-decoration:none;color:rgba(255,255,255,.86)}
+      .tqw-story .nights a span{display:block;font-size:14px;color:rgba(255,255,255,.48);margin-top:2px}
+      .tqw-story .back{display:inline-block;margin-top:44px;color:rgba(255,255,255,.5);font:13px Georgia,serif;letter-spacing:.1em;text-decoration:none}
+      .tqw-story footer{margin-top:28px;font-size:14px;color:rgba(255,255,255,.4)}
       noscript{position:fixed;inset:0;z-index:2147483647;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:32px;background:#000;color:rgba(255,255,255,.78);font:14px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;text-align:center}
     </style>
     <script type="application/ld+json">
@@ -61,7 +87,7 @@
             "url": "https://thisquiet.world/",
             "name": "This Quiet World",
             "alternateName": ["TQW", "thisquiet.world"],
-            "description": "A free, ad-free living black screen for sleep and ambient nighttime sound.",
+            "description": "A free sleep website: a little night world to fall asleep to.",
             "inLanguage": "en",
             "publisher": { "@id": "https://thisquiet.world/#org" }
           },
@@ -87,25 +113,24 @@
               "price": "0",
               "priceCurrency": "USD"
             },
-            "description": "A free, ad-free ambient sleep world with a black screen, rain, snow, storms, embers, moonlight, fireflies, gentle night sounds, a dim clock, fullscreen mode and an autonomous Alive mode.",
+            "description": "A tiny night world that is always running, made to fall asleep to: weather, creatures and rare moments come and go on their own, with soft night sounds and a mostly dark screen. In the morning it tells you what you missed.",
             "featureList": [
-              "Black screen for sleep",
-              "Rain, snow, storms and embers",
-              "Moonlight and fireflies",
-              "Ambient night sounds",
-              "Dim bedside clock",
-              "Fullscreen mode",
-              "Alive autonomous nighttime world"
+              "A living night world that keeps going while you sleep",
+              "Rain, thunderstorms, snow and fire",
+              "Soft night sounds with no music or voices",
+              "A morning card of what happened in the night",
+              "Real moon phases, meteor showers and seasonal visitors",
+              "Dark screen, sleep timer, dim bedside clock and sunrise alarm"
             ],
-            "softwareHelp": "https://thisquiet.world/about/",
+            "softwareHelp": "https://thisquiet.world/#story",
             "isPartOf": { "@id": "https://thisquiet.world/#website" }
           },
           {
             "@type": "WebPage",
             "@id": "https://thisquiet.world/#webpage",
             "url": "https://thisquiet.world/",
-            "name": "Black Screen for Sleep & Ambient Night Sounds | This Quiet World",
-            "description": "Free, ad-free black screen for sleep with ambient weather, night sounds, a dim clock and an autonomous living world.",
+            "name": "A Little World to Fall Asleep To · Sleep Sounds & Dark Screen | This Quiet World",
+            "description": "A free sleep website: a tiny night world that's always running. Rain, snow, fire and storms, owls and night trains, soft sounds and a dark screen. In the morning it tells you what you missed.",
             "isPartOf": { "@id": "https://thisquiet.world/#website" },
             "mainEntity": { "@id": "https://thisquiet.world/#app" },
             "primaryImageOfPage": {
@@ -119,21 +144,67 @@
         ]
       }
     </script>
-    <title>Black Screen for Sleep & Ambient Night Sounds | This Quiet World</title>
+    <title>A Little World to Fall Asleep To · Sleep Sounds &amp; Dark Screen | This Quiet World</title>
     <script src="/cf-analytics.js" defer></script>
   </head>
   <body>
     <div id="root"></div>
+    <a class="story-cue" href="#story">what is this place? ↓</a>
+    <main class="tqw-story" id="story">
+      <p class="kicker">this quiet world</p>
+      <h1>A little world to fall asleep to</h1>
+      <p class="lead">This Quiet World is a free sleep website: a tiny night world that's always running. Rain comes and goes, an owl watches from the oak, a night train crosses the far shore. Fall asleep to it, and in the morning it tells you what you missed.</p>
+
+      <h2>Mostly dark, on purpose</h2>
+      <p>The screen stays black apart from the sky. The hills and the lake are only there when something lights them: lightning, a lantern, the moon on the water, the first light of dawn. It works as a dark screen on a phone by the bed, or on a TV across the room.</p>
+
+      <h2>What happens in the night</h2>
+      <p>The night moves in slow tides, about an hour and a half each: a lively spell with fireflies and crickets, then weather, then something deep and still. Rain rolls in and clears, snow settles and thaws, and now and then a fireball falls and the ground burns low until rain puts it out. Most nights hold two to four moments worth waking up for: an owl, someone passing with a lantern, a great meteor, a storm far away. Rarer things happen too, and nobody explains them.</p>
+
+      <h2>Your own world, still going</h2>
+      <p>Everyone gets their own world the first time they visit. It keeps going while the tab is closed, so when you come back it's somewhere else in its night. The morning card lists what happened while you slept, and a night link lets a friend open the same night.</p>
+
+      <h2>The real sky</h2>
+      <p>The moon is in its real phase. Real meteor showers fall on their real nights: the Geminids, the Perseids, the Quadrantids. Seasonal visitors come too: around Christmas a sleigh crosses the sky, and on New Year's Eve a town beyond the hills sees in the year with fireworks.</p>
+
+      <h2>Made for sleeping</h2>
+      <ul>
+        <li>Soft night sounds: rain, wind, crickets, a crackling fire, distant thunder. No music, no voices.</li>
+        <li>A sleep timer that fades the sound away, and a dim bedside clock.</li>
+        <li>Pure black, for nights when you want nothing on the screen at all.</li>
+        <li>A sunrise alarm that brings the light and the birds up slowly.</li>
+        <li>Free, with no ads and no account. It runs in any modern browser.</li>
+      </ul>
+
+      <h2>Choose a night</h2>
+      <p>Or hold the weather where you like it, and let the rest of the world carry on:</p>
+      <nav class="nights" aria-label="Nights to fall asleep to">
+        <a href="/rain/">Rain<span>a rainy night, the moon behind cloud</span></a>
+        <a href="/storm/">Storm<span>thunder rolling in from the hills</span></a>
+        <a href="/snow/">Snow<span>soft wind and drifts in the moonlight</span></a>
+        <a href="/fire/">Fire<span>embers burning low in the dark</span></a>
+      </nav>
+
+      <h2>Twelve-hour nights on YouTube</h2>
+      <p>The world renders its own nights as twelve-hour videos, chapter by chapter, for falling asleep on a TV. <a href="/videos/">Watch the nights</a>, or find them on <a href="https://www.youtube.com/@thisquietworld">YouTube</a>.</p>
+
+      <a class="back" href="#root">↑ back to the world</a>
+      <footer><a href="/about/">About</a> · <a href="/videos/">Videos</a> · <a href="https://www.youtube.com/@thisquietworld">YouTube</a></footer>
+    </main>
     <div id="tqw-boot-fallback" role="status" aria-live="polite">
       <div>
         <strong>this quiet world couldn't start in this browser.</strong>
         <span>Try updating the browser, or open thisquiet.world in Chrome, Edge, Firefox or Safari and mirror/cast the screen.</span>
       </div>
     </div>
-    <noscript>This Quiet World is an ad-free black screen and ambient sleep website with rain, snow, embers, storms, fireflies and a dim bedside clock. JavaScript is required to enter the world.</noscript>
+    <noscript>This Quiet World is a free sleep website: a little night world to fall asleep to. JavaScript is required to enter the world; the story of it is below.</noscript>
     <script>
       (function () {
-        if (/(?:^|[?&])test=/.test(window.location.search)) {
+        var search = window.location.search
+        // Set before the app loads, so the story never flashes inside a doorway's live window.
+        if (/(?:^|[?&])embed=1(?:&|$)/.test(search)) document.documentElement.setAttribute('data-embedded', '1')
+        if (/(?:^|[?&])record=1(?:&|$)/.test(search)) document.documentElement.setAttribute('data-recording', '1')
+        if (/(?:^|[?&])(?:test|embed|record)=/.test(search)) {
           var robots = document.querySelector('meta[name="robots"]')
           if (robots) robots.setAttribute('content', 'noindex, nofollow')
         }
