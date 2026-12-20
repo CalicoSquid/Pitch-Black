@@ -119,24 +119,58 @@ export function SnowScene({ soundOn, speed, active, alive, sleet = false }: { so
     const audioCtx = getPitchAudio()
     if (!audioCtx) return
     let disposed = false
-    let nodes: { gain: GainNode; filter: BiquadFilterNode; source: AudioBufferSourceNode } | null = null
+    let nodes: { gain: GainNode; filter: BiquadFilterNode; source: AudioBufferSourceNode; extra: AudioNode[] } | null = null
 
+    // One loop of wind repeats every 100 s: over a long night you'd hear it.
+    // So two copies play, the second a little slower (109 s round, a touch
+    // lower), drifting in and out of each other on a slow swell, and the air
+    // itself opens and closes on a slower one still. None of the cycles line
+    // up, so the bed effectively never comes round the same way twice.
     const startBed = (buffer: AudioBuffer, lowpassHz: number) => {
       if (disposed || audioCtx.state === 'closed') return
+      const now = audioCtx.currentTime
       const source = audioCtx.createBufferSource()
       source.buffer = buffer
       source.loop = true
+      const second = audioCtx.createBufferSource()
+      second.buffer = buffer
+      second.loop = true
+      second.playbackRate.value = 0.917
+      const firstLevel = audioCtx.createGain()
+      const secondLevel = audioCtx.createGain()
+      firstLevel.gain.value = 0.62
+      secondLevel.gain.value = 0.62
+      // The swell between them: as one rises the other falls.
+      const swell = audioCtx.createOscillator()
+      swell.frequency.value = 1 / 73
+      const swellDepth = audioCtx.createGain()
+      swellDepth.gain.value = 0.3
+      const swellInverse = audioCtx.createGain()
+      swellInverse.gain.value = -0.3
+      swell.connect(swellDepth).connect(firstLevel.gain)
+      swell.connect(swellInverse).connect(secondLevel.gain)
       const filter = audioCtx.createBiquadFilter()
       filter.type = 'lowpass'
       filter.frequency.value = lowpassHz
+      // The air opening and closing.
+      const breath = audioCtx.createOscillator()
+      breath.frequency.value = 1 / 131
+      const breathDepth = audioCtx.createGain()
+      breathDepth.gain.value = lowpassHz * 0.22
+      breath.connect(breathDepth).connect(filter.frequency)
       const gain = audioCtx.createGain()
       gain.gain.value = 0
-      source.connect(filter).connect(gain).connect(getPitchAudioOutput(audioCtx))
-      source.start(audioCtx.currentTime, Math.random() * buffer.duration)
+      source.connect(firstLevel).connect(filter)
+      second.connect(secondLevel).connect(filter)
+      filter.connect(gain).connect(getPitchAudioOutput(audioCtx))
+      source.start(now, Math.random() * buffer.duration)
+      second.start(now, Math.random() * buffer.duration)
+      swell.start(now)
+      breath.start(now)
       // Start genuinely silent. The live snowfall/audio-density loop below is the
       // sole authority for raising Snow ambience, preventing a brief wind swell
       // when Sound is enabled while Snow itself is inactive.
-      nodes = { gain, filter, source }
+      nodes = { gain, filter, source, extra: [second, firstLevel, secondLevel, swell, swellDepth, swellInverse, breath, breathDepth] }
       audioRef.current = { ctx: audioCtx, gain, filter, source }
     }
 
@@ -151,11 +185,17 @@ export function SnowScene({ soundOn, speed, active, alive, sleet = false }: { so
       disposed = true
       audioRef.current = null
       if (!nodes) return
-      const { gain, filter, source } = nodes
+      const { gain, filter, source, extra } = nodes
       gain.gain.setTargetAtTime(0, audioCtx.currentTime, 0.3)
       realClock.setTimeout(() => {
         try { source.stop() } catch { /* already stopped */ }
         try { source.disconnect() } catch { /* harmless */ }
+        for (const node of extra) {
+          if (node instanceof AudioScheduledSourceNode) {
+            try { node.stop() } catch { /* already stopped */ }
+          }
+          try { node.disconnect() } catch { /* harmless */ }
+        }
         try { filter.disconnect() } catch { /* harmless */ }
         try { gain.disconnect() } catch { /* harmless */ }
       }, 500)
