@@ -77,7 +77,8 @@ export function FireBalloonLayer({ scene }: Props) {
         const { x, y: placedY, size, p, age } = place(b, now)
         const y = placedY + (1 - rainDim) * 24 * s
         const flicker = 0.78 + 0.22 * (0.5 + 0.5 * Math.sin(age * 0.013 + b.seed) * Math.sin(age * 0.0071 + b.seed * 3))
-        const fadeIn = smoothStep(clamp01(age / 4_000))
+        // Out of the dark, or (held) straight out of the glow under your finger.
+        const fadeIn = smoothStep(clamp01(age / (b.y !== undefined ? 700 : 4_000)))
         // It burns down: a last brightening, then smaller and gone.
         const fadeOut = 1 - smoothStep(clamp01((p - 0.78) / 0.22))
         const a = fadeIn * fadeOut * flicker * rainDim

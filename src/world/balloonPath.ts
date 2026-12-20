@@ -16,8 +16,9 @@ export function placeBalloon(b: Balloon, now: number, width: number, height: num
   const kick = Math.max(0, 1 - (now - kickAt) / 2_600)
   const sway = Math.sin(age * 0.011 + b.seed) * kick * 4 * s
   const rise = Math.pow(clamp01(p), 0.82)
-  const fromY = b.from === 'near' ? height * 0.98 : lakeTop - 1.5 * s
-  const toY = height * (0.08 + seededFrac(b.seed + 4) * 0.1)
+  const fromY = b.y !== undefined ? b.y * height : b.from === 'near' ? height * 0.98 : lakeTop - 1.5 * s
+  // One let go high in the sky still climbs, and may leave over the top.
+  const toY = Math.min(height * (0.08 + seededFrac(b.seed + 4) * 0.1), fromY - height * 0.14)
   const x = b.x * width + wind * p + wander + sway
   const y = fromY + (toY - fromY) * rise
   const size = b.from === 'near'

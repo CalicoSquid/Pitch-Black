@@ -968,7 +968,7 @@ function App() {
     lastWorldTapRef.current = null
     const { id, x, y } = hold
     if (canSendLantern()) {
-      void sendLantern(x / Math.max(1, window.innerWidth))
+      void sendLantern(x / Math.max(1, window.innerWidth), y / Math.max(1, window.innerHeight))
       setLanternSentAt(worldClock.wallNow())
       setHoldGlow({ id, x, y, phase: 'released' })
       realClock.setTimeout(() => setHoldGlow((glow) => (glow?.id === id ? null : glow)), 1_400)

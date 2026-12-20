@@ -17,6 +17,9 @@ export type Balloon = {
   /** 'far': rises from beyond the far shore. 'near': from your own bank. */
   from: 'far' | 'near'
   x: number
+  /** Where it starts, as a fraction of the screen height: under your finger
+   * when you hold the sky. Otherwise it leaves the ground. */
+  y?: number
   seed: number
   life: number
   /** A presence balloon stands for someone here; a release is a one-off. */
@@ -32,7 +35,7 @@ function maxAtOnce() {
   return typeof window !== 'undefined' && window.innerWidth < 700 ? 2 : 5
 }
 
-export function sendUpBalloon(from: Balloon['from'], kind: Balloon['kind'], delay = 0, x?: number) {
+export function sendUpBalloon(from: Balloon['from'], kind: Balloon['kind'], delay = 0, x?: number, y?: number) {
   const now = worldClock.now()
   // Drop the ones long gone so the list stays short.
   for (let i = skyBalloons.length - 1; i >= 0; i--) {
@@ -42,6 +45,7 @@ export function sendUpBalloon(from: Balloon['from'], kind: Balloon['kind'], dela
     born: now + delay,
     from,
     x: x ?? (from === 'near' ? 0.3 + Math.random() * 0.4 : 0.08 + Math.random() * 0.84),
+    y,
     seed: Math.random() * 1000,
     life: from === 'near' ? 150_000 + Math.random() * 40_000 : 120_000 + Math.random() * 50_000,
     kind,
@@ -161,14 +165,16 @@ export function canSendLantern() {
 }
 
 /**
- * Send up your own lantern: it rises from your bank (from under your finger,
- * when held on the sky), and the others see it soon.
+ * Send up your own lantern: it rises from your bank, or from under your
+ * finger when you hold the sky. The others see it rise from their far shore
+ * as usual: only the release is sent, never where you held.
  */
-export async function sendLantern(x?: number) {
+export async function sendLantern(x?: number, y?: number) {
   if (!canSendLantern()) return false
   session.lastSent = realClock.now()
   markLanternIntroDone()
-  sendUpBalloon('near', 'sent', 400, x === undefined ? undefined : Math.max(0.06, Math.min(0.94, x)))
+  const held = y !== undefined
+  sendUpBalloon('near', 'sent', held ? 0 : 400, x === undefined ? undefined : Math.max(0.06, Math.min(0.94, x)), held ? Math.max(0.12, Math.min(0.98, y)) : undefined)
   const reply = await ask(true)
   if (reply) take(reply)
   return true
