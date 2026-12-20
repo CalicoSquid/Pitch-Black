@@ -102,6 +102,9 @@ export function EmberScene({
     let startY = 0
     let impacted = false
     let emberPurgeActive = false
+    // 0 while the Ember scene holds its coals, easing to 1 once they are only
+    // a fire out in the world, so the hand-over is a fade, not a step.
+    let localMix = activeRef.current ? 0 : 1
     let hasIgnited = pitchWorld.ember.some((value) => value > 0.02) || pitchWorld.char.some((value) => value > 0.03)
     let impactAt = 0
     let impactIndex = 0
@@ -849,7 +852,9 @@ export function EmberScene({
         if (residue[i] > 0.20) {
           // Char remembers heat but is not an infinite fuel source. A burned
           // patch can smoulder for a while, then cool into a visible scar.
-          heat = Math.max(heat, residue[i] * 0.045)
+          // Through the ember spell itself the coals keep more heat, so there
+          // is something left to fade as the sky clears, or for rain to put out.
+          heat = Math.max(heat, activeRef.current ? Math.min(0.055, residue[i] * 0.12) : residue[i] * 0.045)
         }
 
         heat *= 1 - Math.min(0.32, moisture * 0.18)
@@ -918,7 +923,14 @@ export function EmberScene({
             spawnSmoke(i, Math.max(heat, residue[i] * 0.8))
           }
         } else {
-          residue[i] = Math.max(0, residue[i] - 0.000018 * scaled)
+          // Through the ember spell the burned ground stays a bed of live
+          // coals, with now and then a spark. Once the sky moves on they cool:
+          // over a couple of minutes as it clears, or hissing under rain.
+          if (activeRef.current) {
+            if (residue[i] > 0.3 && Math.random() < 0.000012 * scaled) spawnSpark(i, 0.42 + residue[i] * 0.2)
+          } else {
+            residue[i] = Math.max(0, residue[i] - 0.000018 * scaled)
+          }
           if (residue[i] > 0.28 && Math.random() < 0.004 * scaled) {
             spawnSmoke(i, residue[i] * 0.7)
           }
@@ -1202,6 +1214,8 @@ export function EmberScene({
 
       const local = !activeRef.current && !emberPurgeActive
       if (local) drawScar(t, dt / 16.67)
+      localMix += ((local ? 1 : 0) - localMix) * (1 - Math.exp(-dt / (local ? 40_000 : 900)))
+      const held = 1 - localMix
 
       // Burned ground: a dark scorch under everything.
       for (let i = 1; i < n - 1; i += 2) {
@@ -1224,7 +1238,7 @@ export function EmberScene({
         const heat = fire[i]
         const char = residue[i]
         // Out in the world only the live fire lights the ground; a cooling scar doesn't glow.
-        const warmth = local ? heat : heat + Math.max(0, char - 0.1) * 0.3
+        const warmth = heat + Math.max(0, char - 0.1) * 0.3 * held
         if (warmth < 0.02) continue
         front += Math.max(0, heat - char * 0.18)
         const x = Math.min(width, i * CELL)
@@ -1250,7 +1264,7 @@ export function EmberScene({
         if (char < 0.1 || heat > 0.3) continue
         const vein = fbm2D(i * 0.21, t * 0.12, 33.3) * 0.5 + 0.5
         // Coals go out with the heat that is left, not with the scar.
-        const glow = (local ? Math.min(char, heat * 4) : char) * (0.12 + Math.max(0, vein - 0.3) * 1.8)
+        const glow = (char * held + Math.min(char, heat * 4) * localMix) * (0.12 + Math.max(0, vein - 0.3) * 1.8)
         if (glow < 0.03 || seeded(i * 5.3) < 0.3) continue
         const x = Math.min(width, i * CELL) + (seeded(i * 13) - 0.5) * 9
         const size = 0.6 + seeded(i * 2.9) * 1.1
@@ -1269,7 +1283,7 @@ export function EmberScene({
         const x = (k + seeded(k * 3.1) * 0.9) * spacing + drift
         const { heat, char, surface } = heatAtX(x)
         // Smouldering ground still throws up the odd small flame.
-        const smoulder = char > 0.2 ? (local ? Math.min(heat * 0.8, char * 0.09) : char * 0.09) : 0
+        const smoulder = char > 0.2 ? char * 0.09 * held + Math.min(heat * 0.8, char * 0.09) * localMix : 0
         const live = Math.max(heat - char * 0.18, smoulder)
         if (live < 0.02) continue
         // Flames gather in clumps with gaps between, which drift slowly along.

@@ -142,12 +142,11 @@ test('a fireball lights embers once or twice a night, and they burn out or are r
         spells += 1
         night += 1
         assert.equal(segment.previousPhase, 'calm', 'embers start under a calm sky')
-        assert.ok(['clearing', 'rain-front'].includes(segment.nextPhase), `embers then ${segment.nextPhase}`)
+        assert.ok(['clearing', 'rain'].includes(segment.nextPhase), `embers then ${segment.nextPhase}`)
         assert.ok(segment.endsAt - segment.startsAt >= 10 * MINUTE, 'long enough to watch it burn')
-        if (segment.nextPhase === 'rain-front') {
+        if (segment.nextPhase === 'rain') {
           doused += 1
-          const front = plan.weatherAt(segment.endsAt)
-          assert.equal(front.nextPhase, 'rain')
+          assert.equal(plan.weatherAt(segment.endsAt).nextPhase, 'clearing')
         }
         // The scar has faded before the next cycle starts (the recorder cuts there).
         let still = plan.tideAt(segment.startsAt)

@@ -375,13 +375,13 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
         // the next cycle begins.
         const clearingFrom = tide.endsAt - fire.between(3, 6) * MINUTE
         const douseLength = fire.between(6, 10) * MINUTE
-        const frontLength = fire.between(0.8, 1.6) * MINUTE
-        const douse = fire.chance(EMBER_DOUSE_CHANCE) && clearingFrom - tide.startsAt - douseLength - frontLength >= 10 * MINUTE
+        const douse = fire.chance(EMBER_DOUSE_CHANCE) && clearingFrom - tide.startsAt - douseLength >= 10 * MINUTE
         if (douse) {
-          const frontFrom = clearingFrom - douseLength - frontLength
-          push('ember', tide.startsAt, frontFrom)
-          push('rain-front', frontFrom, frontFrom + frontLength)
-          push('rain', frontFrom + frontLength, clearingFrom, fire.between(0.85, 1.02))
+          // Straight onto the coals, no calm front first: they're still live
+          // when it lands, and go out hissing.
+          const rainFrom = clearingFrom - douseLength
+          push('ember', tide.startsAt, rainFrom)
+          push('rain', rainFrom, clearingFrom, fire.between(0.85, 1.02))
         } else {
           push('ember', tide.startsAt, clearingFrom)
         }

@@ -32,7 +32,7 @@ export function chaptersFor(plan: WorldPlan, from: number, to: number): Chapter[
   const moments: Chapter[] = []
 
   for (let segment = plan.weatherAt(from); segment.startsAt < to; segment = plan.weatherAt(segment.endsAt)) {
-    const title = WEATHER_TITLES[segment.phase]
+    const title = segment.phase === 'rain' && segment.previousPhase === 'ember' ? 'Rain puts out the fire' : WEATHER_TITLES[segment.phase]
     if (title && segment.startsAt > from) moments.push({ at: segment.startsAt, title })
   }
 
