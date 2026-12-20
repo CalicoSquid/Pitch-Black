@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
-import { linkMeteorShowers } from './support/link-meteor-showers.mjs'
+import { linkMeteorShowers, seasonsUrl } from './support/link-meteor-showers.mjs'
 
 async function loadWorldPlan() {
   const source = await readFile(new URL('../src/world/worldPlan.ts', import.meta.url), 'utf8')
@@ -306,4 +306,73 @@ test('a world opened a year after it began is still quick to answer', () => {
   const steady = createWorldPlan({ seed: 31, epoch: EPOCH })
   for (let t = EPOCH; t < yearLater; t += DAY) steady.weatherAt(t)
   assert.equal(strip(steady.eventsBetween(yearLater, yearLater + 8 * HOUR)), strip(tonight))
+})
+
+// --- The calendar's visitors (seasons.ts) ----------------------------------------
+
+const seasonal = (events) => events.filter((e) => e.type === 'rare' && (e.rare === 'sleigh' || e.rare === 'fireworks'))
+const everythingElse = (events) => events.filter((e) => !(e.type === 'rare' && (e.rare === 'sleigh' || e.rare === 'fireworks')))
+
+test('the sleigh comes through its season, most of all on Christmas Eve, and never outside it', () => {
+  const epoch = Date.UTC(2026, 10, 1)
+  let season = 0
+  let eve = 0
+  let outside = 0
+  for (let seed = 1; seed <= 30; seed += 1) {
+    const plan = createWorldPlan({ seed, epoch })
+    // A week of ordinary season nights (18-23 Dec), the night of the 24th, and the week before.
+    season += seasonal(plan.eventsBetween(Date.UTC(2026, 11, 18), Date.UTC(2026, 11, 24))).length
+    eve += seasonal(plan.eventsBetween(Date.UTC(2026, 11, 24, 15), Date.UTC(2026, 11, 25, 9))).length
+    outside += seasonal(plan.eventsBetween(Date.UTC(2026, 11, 9), Date.UTC(2026, 11, 16, 23))).length
+  }
+  assert.equal(outside, 0)
+  const perNight = season / 30 / 6 / 3 // per 8 hours
+  const perEve = eve / 30
+  assert.ok(perNight > 0.6 && perNight < 2, `about one a night in the season: ${perNight.toFixed(2)}`)
+  assert.ok(perEve > 6, `several on Christmas Eve: ${perEve.toFixed(1)}`)
+})
+
+test('fireworks go off for a day around New Year, as midnight goes round the world', () => {
+  const plan = createWorldPlan({ seed: 9, epoch: Date.UTC(2026, 10, 1) })
+  const shows = plan.eventsBetween(Date.UTC(2026, 11, 30), Date.UTC(2027, 0, 3)).filter((e) => e.type === 'rare' && e.rare === 'fireworks')
+  assert.ok(shows.length > 12, `${shows.length} displays`)
+  for (const show of shows) {
+    assert.ok(show.at >= Date.UTC(2026, 11, 31, 10) && show.at < Date.UTC(2027, 0, 1, 12))
+    assert.equal(show.endsAt - show.at, 84_000)
+  }
+})
+
+test('seasonal visitors keep to free moments, keep out of storms, and move nothing else', async () => {
+  for (let seed = 1; seed <= 12; seed += 1) {
+    const plan = createWorldPlan({ seed, epoch: Date.UTC(2026, 10, 1) })
+    const from = Date.UTC(2026, 11, 24, 12)
+    const events = plan.eventsBetween(from, from + DAY)
+    const visitors = seasonal(events)
+    const notable = everythingElse(events).filter((e) => isNotable(e))
+    for (const visitor of visitors) {
+      assert.notEqual(plan.weatherAt(visitor.at).phase, 'storm')
+      assert.notEqual(plan.weatherAt(visitor.at).phase, 'thundersnow')
+      for (const other of notable) assert.ok(visitor.endsAt <= other.at || visitor.at >= other.endsAt, `seed ${seed}: sleigh overlaps ${other.rare ?? other.life?.kind}`)
+    }
+    assert.ok(visitors.every((v) => isNotable(v) && !isVeryRare(v)))
+    // The same world's own moments, with or without the season around them.
+    const later = Date.UTC(2027, 1, 24, 12)
+    assert.equal(seasonal(plan.eventsBetween(later, later + DAY)).length, 0)
+  }
+  // Switch every season off: everything else in the world is exactly as it was.
+  const { SEASONS } = await import(seasonsUrl)
+  const from = Date.UTC(2026, 11, 20)
+  const withSeasons = everythingElse(createWorldPlan({ seed: 18, epoch: Date.UTC(2026, 10, 1) }).eventsBetween(from, from + 14 * DAY))
+  for (const season of SEASONS) season.enabled = false
+  try {
+    const plain = createWorldPlan({ seed: 18, epoch: Date.UTC(2026, 10, 1) }).eventsBetween(from, from + 14 * DAY)
+    assert.equal(seasonal(plain).length, 0)
+    assert.equal(strip(plain), strip(withSeasons))
+  } finally {
+    for (const season of SEASONS) season.enabled = true
+  }
+  // Ids stay unique when a season shares the night with everything else.
+  const plan = createWorldPlan({ seed: 5, epoch: Date.UTC(2026, 10, 1) })
+  const all = plan.eventsBetween(Date.UTC(2026, 11, 24), Date.UTC(2026, 11, 26))
+  assert.equal(new Set(all.map((e) => e.id)).size, all.length)
 })

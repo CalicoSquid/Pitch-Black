@@ -27,6 +27,7 @@
 
 import type { RareEventKind } from '../layers/RareEventLayers'
 import { radiantAt, SHOWER_BY_ID, showerAt, type ShowerId } from './meteorShowers'
+import { anySeasonBetween, seasonKey, seasonsAt } from './seasons'
 
 export type AlivePhase = 'calm' | 'rain-front' | 'rain' | 'storm' | 'clearing' | 'cold-front' | 'snow' | 'sleet' | 'thundersnow' | 'ember'
 export type Tide = 'lively' | 'weather' | 'deep' | 'still'
@@ -117,6 +118,9 @@ export const RARE_DURATION: Record<RareEventKind, number> = {
   owl: 9_600,
   'owl-army': 8_050,
   'owl-ufo': 21_600,
+  // Seasonal (see seasons.ts)
+  sleigh: 24_000,
+  fireworks: 84_000,
 }
 
 export function isHeroKind(kind: RareEventKind) {
@@ -149,8 +153,14 @@ export function isStormy(phase: AlivePhase) {
   return phase === 'storm' || phase === 'thundersnow'
 }
 
+/** The calendar's visitors (seasons.ts): out in any weather but a thunderstorm. */
+export function isSeasonalKind(kind: RareEventKind) {
+  return kind === 'sleigh' || kind === 'fireworks'
+}
+
 export function rareFitsPhase(kind: RareEventKind, phase: AlivePhase) {
   if (isHeroKind(kind)) return true
+  if (isSeasonalKind(kind)) return !isStormy(phase)
   if (kind === 'impossible-star') return phase === 'calm' || phase === 'clearing' || phase === 'cold-front'
   if (kind === 'ground-fog') return phase === 'clearing' || phase === 'calm'
   return CLEAR_SKY.has(phase) // owls and the distant storm
@@ -195,6 +205,8 @@ const Stream = {
   // rest of the world (its trains, owls, showers) stays where it was.
   Ember: 12,
   EmberBlock: 13,
+  // Ids of the calendar's events (each season draws from its own stream, see seasonalFor).
+  Season: 14,
 } as const
 type Stream = typeof Stream[keyof typeof Stream]
 
@@ -630,6 +642,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     cycles.length = 0
     microCache.clear()
     meteorCache.clear()
+    seasonCache.clear()
     lastWeatherPhase = index === 0 ? null : 'calm'
     addCycle(index, startsAt)
   }
@@ -799,6 +812,48 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     return null
   }
 
+  // --- The calendar's visitors -----------------------------------------------
+  // In a season's window (seasons.ts) its event comes at random, at the
+  // season's rate, into gaps the cycle's own moments leave free. Each season
+  // draws from a stream named after it, so a season coming or going moves
+  // nothing else in the world, and never another season.
+
+  const seasonCache = new Map<number, PlannedEvent[]>()
+
+  function seasonalFor(cycle: Cycle): PlannedEvent[] {
+    const cached = seasonCache.get(cycle.index)
+    if (cached) return cached
+    const events: PlannedEvent[] = []
+    seasonCache.set(cycle.index, events)
+    if (!anySeasonBetween(cycle.startsAt, cycle.endsAt)) return events
+    const free = (at: number, endsAt: number) => [...cycle.events, ...events].every((e) => endsAt + MINUTE <= e.at || at >= e.endsAt + MINUTE)
+    const phaseAt = (t: number) => (cycle.weather.find((w) => t < w.endsAt) ?? cycle.weather[cycle.weather.length - 1]).phase
+    const seasons = new Map<string, RareEventKind>()
+    for (let t = cycle.startsAt; t < cycle.endsAt; t += 10 * MINUTE) for (const { season } of seasonsAt(t)) seasons.set(season.id, season.kind)
+    let slot = 0
+    for (const [id, kind] of seasons) {
+      const rng = rngFor(seed, 100 + seasonKey(id), cycle.index)
+      const duration = RARE_DURATION[kind]
+      let at = cycle.startsAt
+      for (let draws = 0; draws < 200; draws += 1) {
+        const rate = seasonsAt(at).find((active) => active.season.id === id)?.perHour ?? 0
+        if (rate <= 0) {
+          at += 10 * MINUTE
+          if (at >= cycle.endsAt) break
+          continue
+        }
+        at += -Math.log(1 - rng.next()) / (rate / HOUR)
+        if (at + duration >= cycle.endsAt) break
+        if (!seasonsAt(at).some((active) => active.season.id === id)) continue
+        if (isStormy(phaseAt(at)) || !free(at, at + duration)) continue
+        events.push({ id: eventId(Stream.Season, cycle.index, slot), type: 'rare', rare: kind, at, endsAt: at + duration })
+        slot += 1
+      }
+    }
+    events.sort((a, b) => a.at - b.at)
+    return events
+  }
+
   // --- Forgetting the distant past ------------------------------------------
 
   let furthest = epoch
@@ -812,6 +867,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
       for (const cycle of cycles.slice(0, drop)) {
         microCache.delete(cycle.index)
         meteorCache.delete(cycle.index)
+        seasonCache.delete(cycle.index)
       }
       cycles.splice(0, drop)
     }
@@ -832,6 +888,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
       for (const event of cycle.events) if (event.at >= start && event.at < to) found.push(event)
       for (const event of microFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
       for (const event of meteorsFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
+      for (const event of seasonalFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
     }
     forget(to)
     return found.sort((a, b) => a.at - b.at || a.id - b.id)

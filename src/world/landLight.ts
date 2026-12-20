@@ -6,7 +6,7 @@ import { worldClock } from './worldClock'
  * the land layer reads landLightAt() and shows the hills and lake for as long as
  * the light lasts. One shared signal, so every reveal shows the same place.
  */
-export type LandLightKind = 'lightning' | 'supernova' | 'flash' | 'dawn' | 'aurora'
+export type LandLightKind = 'lightning' | 'supernova' | 'flash' | 'dawn' | 'aurora' | 'fireworks'
 
 type Light = { kind: LandLightKind; start: number; power: number }
 

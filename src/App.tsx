@@ -70,7 +70,7 @@ function isOwlEvent(kind: string) {
   return kind === 'owl' || kind === 'owl-army' || kind === 'owl-ufo'
 }
 
-type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons' | 'great-meteor' | 'fireballs' | 'owl-eyes' | 'impossible-star' | 'distant-storm' | 'snow-drifts' | 'weather'
+type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-ufo' | 'aurora' | 'supernova' | 'train' | 'lantern' | 'night' | 'rain' | 'heavy-rain' | 'snow-fade' | 'meteor' | 'meteor-shower' | 'lotus' | 'bubbles' | 'land' | 'elements' | 'reveal' | 'horizon' | 'cabin' | 'balloons' | 'great-meteor' | 'fireballs' | 'owl-eyes' | 'impossible-star' | 'distant-storm' | 'snow-drifts' | 'weather' | 'sleigh' | 'fireworks'
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
@@ -101,7 +101,7 @@ function isUntouchedOldOpening(saved: Partial<PitchPreferences>) {
 function readVisualTestMode(): VisualTestMode | null {
   if (typeof window === 'undefined') return null
   const test = new URLSearchParams(window.location.search).get('test')
-  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' || test === 'great-meteor' || test === 'fireballs' || test === 'owl-eyes' || test === 'impossible-star' || test === 'distant-storm' || test === 'snow-drifts' || test === 'weather' ? test : null
+  return test === 'fog' || test === 'storm' || test === 'moon-veil' || test === 'owl' || test === 'owl-army' || test === 'owl-ufo' || test === 'aurora' || test === 'supernova' || test === 'train' || test === 'lantern' || test === 'night' || test === 'rain' || test === 'heavy-rain' || test === 'snow-fade' || test === 'meteor' || test === 'meteor-shower' || test === 'lotus' || test === 'bubbles' || test === 'land' || test === 'elements' || test === 'reveal' || test === 'horizon' || test === 'cabin' || test === 'balloons' || test === 'great-meteor' || test === 'fireballs' || test === 'owl-eyes' || test === 'impossible-star' || test === 'distant-storm' || test === 'snow-drifts' || test === 'weather' || test === 'sleigh' || test === 'fireworks' ? test : null
 }
 
 /** ?test=weather: the thaw runs faster once a sequence lets the snow go. */
@@ -402,9 +402,13 @@ function App() {
   }, [testMode])
 
   useEffect(() => {
-    if (testMode !== 'fog' && testMode !== 'moon-veil' && testMode !== 'owl' && testMode !== 'owl-army' && testMode !== 'owl-ufo' && testMode !== 'aurora' && testMode !== 'supernova' && testMode !== 'train' && testMode !== 'lantern' && testMode !== 'meteor' && testMode !== 'meteor-shower' && testMode !== 'great-meteor' && testMode !== 'fireballs' && testMode !== 'owl-eyes' && testMode !== 'impossible-star' && testMode !== 'distant-storm') return
+    if (testMode !== 'fog' && testMode !== 'moon-veil' && testMode !== 'owl' && testMode !== 'owl-army' && testMode !== 'owl-ufo' && testMode !== 'aurora' && testMode !== 'supernova' && testMode !== 'train' && testMode !== 'lantern' && testMode !== 'meteor' && testMode !== 'meteor-shower' && testMode !== 'great-meteor' && testMode !== 'fireballs' && testMode !== 'owl-eyes' && testMode !== 'impossible-star' && testMode !== 'distant-storm' && testMode !== 'sleigh' && testMode !== 'fireworks') return
     const interval = testMode === 'fog'
       ? 90_000
+      : testMode === 'sleigh'
+        ? 27_000
+      : testMode === 'fireworks'
+        ? 88_000
       : testMode === 'owl-ufo'
         ? 26_000
       : testMode === 'impossible-star'
@@ -1051,7 +1055,7 @@ function App() {
       ? { moon: true, storm: true, fireflies: false }
     : testMode === 'bubbles'
       ? { moon: true, storm: false, fireflies: true }
-    : testMode === 'owl' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'night' || testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'great-meteor' || testMode === 'fireballs' || testMode === 'owl-eyes' || testMode === 'impossible-star' || testMode === 'distant-storm'
+    : testMode === 'owl' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'night' || testMode === 'rain' || testMode === 'heavy-rain' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'great-meteor' || testMode === 'fireballs' || testMode === 'owl-eyes' || testMode === 'impossible-star' || testMode === 'distant-storm' || testMode === 'sleigh' || testMode === 'fireworks'
       ? { moon: false, storm: false, fireflies: false }
       : normalDisplayLayers
   const displayScene: Scene = testMode === 'elements'
@@ -1064,7 +1068,7 @@ function App() {
       ? (testSnowActive ? 'snow' : 'calm')
       : testMode === 'lantern'
         ? (lanternTest.weather ?? (lanternTest.reaction === 'lightning' || lanternTest.reaction === 'strike' ? 'rain' : 'calm'))
-        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons' || testMode === 'great-meteor' || testMode === 'fireballs' || testMode === 'bubbles' || testMode === 'owl-eyes' || testMode === 'impossible-star' || testMode === 'distant-storm'
+        : testMode === 'fog' || testMode === 'owl' || testMode === 'owl-army' || testMode === 'owl-ufo' || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'night' || testMode === 'meteor' || testMode === 'meteor-shower' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || testMode === 'balloons' || testMode === 'great-meteor' || testMode === 'fireballs' || testMode === 'bubbles' || testMode === 'owl-eyes' || testMode === 'impossible-star' || testMode === 'distant-storm' || testMode === 'sleigh' || testMode === 'fireworks'
           ? 'calm'
           : scene
   const testFogEvent: RareEventState | null = testMode === 'fog'
@@ -1082,7 +1086,7 @@ function App() {
     ? { kind: 'supernova', id: testEventId }
     : testMode === 'great-meteor'
       ? { kind: 'great-meteor', id: testEventId }
-    : testMode === 'impossible-star' || testMode === 'distant-storm'
+    : testMode === 'impossible-star' || testMode === 'distant-storm' || testMode === 'sleigh' || testMode === 'fireworks'
       ? { kind: testMode, id: testEventId }
       : null
   // ?test=fireballs: one shower fireball every few seconds, somewhere new.
@@ -1203,7 +1207,7 @@ function App() {
           <RareSkyEventLayer
             key={`test-supernova-${testSupernovaEvent.id}`}
             event={testSupernovaEvent}
-            soundOn={false}
+            soundOn={(testSupernovaEvent.kind === 'sleigh' || testSupernovaEvent.kind === 'fireworks') && soundOn}
           />
         )}
         <GlobalMoon visible={displayLayers.moon} halo={worldEventsActive && displayLayers.moon && moonHalo} />

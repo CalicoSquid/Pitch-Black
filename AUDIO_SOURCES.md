@@ -72,3 +72,8 @@ All shipped audio now has a recorded source. The files are renamed rather than r
 
 - Steam hiss (rain or snow on a fire): procedural, generated in the browser by `EmberScene` (white noise with a slow random sputter envelope through a 5.2 kHz band-pass). No recording or third-party source is involved.
 - Thundersnow: reuses the existing `thunder-distant.mp3` / `thunder-close.mp3` derivatives listed above, played duller in snow (low-pass at 0.42× the usual cutoff, 0.78× level, 0.965× speed). No new source.
+
+## Seasonal visitors — sleigh bells and distant fireworks (2026-12-20)
+
+- Sleigh bells (the Christmas sleigh, `src/layers/seasonal.ts`): procedural, generated in the browser. Five small bell strikes (inharmonic sine partials at 1, 2.76, 5.4 and 8.93 × the pitch, 2.3–3.5 kHz, decaying in under 0.2 s) are mixed into a seeded gallop rhythm, low-passed at 7 kHz, swelled and panned across as the sleigh passes. No recording or third-party source is involved.
+- Distant fireworks (the New Year's Eve displays, same file): procedural. A thump of filtered white noise with a low rumble tail, plus a crackle of short noise pops for crackle and willow shells, low-passed (420 Hz / 1.4–2.4 kHz) and delayed 2.4 s after each flash for distance. No recording or third-party source is involved.

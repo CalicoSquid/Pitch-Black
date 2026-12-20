@@ -42,6 +42,8 @@ const NAMES: Record<CardKind, { one: string; many: string }> = {
   'impossible-star': { one: 'the impossible star', many: 'impossible stars' },
   train: { one: 'the night train', many: 'night trains' },
   lantern: { one: 'someone passing with a lantern', many: 'lanterns passing' },
+  sleigh: { one: 'a sleigh in the sky', many: 'sleighs in the sky' },
+  fireworks: { one: 'fireworks far away', many: 'firework displays far away' },
   // "14 Geminids", "a Geminid at 2:14am"
   ...Object.fromEntries(SHOWERS.map((shower) => [shower.id, { one: shower.one, many: shower.many }])) as Record<ShowerId, { one: string; many: string }>,
 }

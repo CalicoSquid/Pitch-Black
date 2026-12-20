@@ -9,11 +9,12 @@ import { reflectMeteor, type MeteorOnWater } from '../world/meteorReflection'
 import { drawOwlEyes, owlBlinkOpen, owlEyeLift } from './owlEyes'
 import { drawOwlUfo, OWL_UFO_MS } from './owlUfo'
 import { onOwlStartle, owlReacts } from './owlMind'
+import { drawFireworks, drawSleigh, fireworkShow, FIREWORK_SOUND_DELAY, FIREWORKS_MS, playFireworkSound, playSleighBells, SLEIGH_MS } from './seasonal'
 
 import { holdLandLight } from '../world/landLight'
 import { lakeTopY, owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
 
-export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-storm' | 'ground-fog' | 'impossible-star' | 'owl' | 'owl-army' | 'owl-ufo'
+export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-storm' | 'ground-fog' | 'impossible-star' | 'owl' | 'owl-army' | 'owl-ufo' | 'sleigh' | 'fireworks'
 
 export type RareEventState = {
   kind: RareEventKind
@@ -1097,6 +1098,8 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
       if (kind === 'owl') return 9_600
       if (kind === 'owl-army') return 8_050
       if (kind === 'owl-ufo') return OWL_UFO_MS
+      if (kind === 'sleigh') return SLEIGH_MS
+      if (kind === 'fireworks') return FIREWORKS_MS
       return 0
     }
 
@@ -1135,6 +1138,17 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
             playMeteorBoom(soundRef.current)
             boomTimer = null
           }, 12_300)
+        }
+        if (requested.kind === 'sleigh') {
+          const sleighId = requested.id
+          cueTimers.push(worldClock.setTimeout(() => playSleighBells(soundRef.current, sleighId), 1_000))
+        }
+        if (requested.kind === 'fireworks') {
+          // Each thump arrives a couple of seconds after its flash.
+          const showId = requested.id
+          fireworkShow(showId).shells.forEach((shell, index) => {
+            cueTimers.push(worldClock.setTimeout(() => playFireworkSound(soundRef.current, showId, index), shell.burstAt + FIREWORK_SOUND_DELAY))
+          })
         }
         if (requested.kind === 'owl' || requested.kind === 'owl-army' || requested.kind === 'owl-ufo') {
           const isCurrent = () => {
@@ -1215,6 +1229,8 @@ export function RareSkyEventLayer({ event, soundOn = false, onComplete }: LayerP
       if (currentKind === 'owl') drawOwl(ctx, width, height, elapsed, currentId)
       if (currentKind === 'owl-army') drawOwlArmy(ctx, width, height, elapsed, currentId)
       if (currentKind === 'owl-ufo') drawOwlUfo(ctx, width, height, elapsed, currentId)
+      if (currentKind === 'sleigh') drawSleigh(ctx, width, height, elapsed, currentId)
+      if (currentKind === 'fireworks') drawFireworks(ctx, width, height, elapsed, currentId)
 
       const duration = durationFor(currentKind)
       if (!completed && duration > 0 && elapsed >= duration) {
