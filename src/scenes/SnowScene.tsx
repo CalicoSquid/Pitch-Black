@@ -6,7 +6,8 @@ import { loadPitchAudioAsset, SNOW_WIND_FILE } from '../audio/audioAssets'
 import { fireflySignal } from '../world/fireflySignal'
 import { lightningGroundStrikeSignal } from '../world/lightningSignal'
 import { ensureWorld, pitchWorld, snowSurfaceYAtIndex, stormSignal } from '../world/worldState'
-import { driftCapAt as sharedDriftCapAt, driftPattern, snowDepthCeiling } from '../world/snowDrifts'
+import { driftCapAt as sharedDriftCapAt, driftPattern, heldSnowfallWave, seedDriftPattern, snowDepthCeiling } from '../world/snowDrifts'
+import { getWorldPlan } from '../world/worldSeed'
 import { realClock, worldClock } from '../world/worldClock'
 
 type Flake = {
@@ -194,6 +195,7 @@ export function SnowScene({ soundOn, speed, active, alive, sleet = false }: { so
     let currentSnowfallMix = activeRef.current ? 1 : 0
     let nextSnowfallShift = worldClock.now() + 12000
     let snowCeiling = snowDepthCeiling(height)
+    seedDriftPattern(getWorldPlan().seed)
     const driftCapAt = (index: number, windShift = 0) => sharedDriftCapAt(index, snowCeiling, windShift)
     const driftPatternPhase = driftPattern.phase
 
@@ -340,14 +342,15 @@ export function SnowScene({ soundOn, speed, active, alive, sleet = false }: { so
         if (moved <= 0.002 || drifts[i] <= 0.6) continue
 
         const travel = Math.random() > 0.62 ? 3 : 2
-        const landing = Math.max(
-          2,
-          Math.min(drifts.length - 3, i + direction * travel)
-        )
+        const landing = i + direction * travel
 
         drifts[i] = Math.max(0, drifts[i] - moved)
-        drifts[landing] += moved * 0.985
-        drifts[landing - direction] += moved * 0.010
+        // Snow blown past the edge of the screen is gone: it mustn't pile up
+        // against the edge (over a long night that built a bank there).
+        if (landing >= 3 && landing <= drifts.length - 4) {
+          drifts[landing] += moved * 0.985
+          drifts[landing - direction] += moved * 0.010
+        }
 
         if (
           exposed > 0.22 &&
@@ -399,11 +402,12 @@ export function SnowScene({ soundOn, speed, active, alive, sleet = false }: { so
         )
         if (transfer <= 0.0008) continue
 
-        const leeNear = Math.max(2, Math.min(drifts.length - 3, i + direction))
-        const leeFar = Math.max(2, Math.min(drifts.length - 3, i + direction * 2))
+        const leeNear = i + direction
+        const leeFar = i + direction * 2
         drifts[i] = Math.max(0, drifts[i] - transfer)
-        drifts[leeNear] += transfer * 0.68
-        drifts[leeFar] += transfer * 0.32
+        // As above: what's combed off the screen's edge leaves it.
+        if (leeNear >= 3 && leeNear <= drifts.length - 4) drifts[leeNear] += transfer * 0.68
+        if (leeFar >= 3 && leeFar <= drifts.length - 4) drifts[leeFar] += transfer * 0.32
       }
     }
 
@@ -412,7 +416,8 @@ export function SnowScene({ soundOn, speed, active, alive, sleet = false }: { so
       const currentWind = effectiveWind()
       const windShift = currentWind * 6.0
 
-      for (let i = 3; i < drifts.length - 3; i++) {
+      // Every column, edges included: nothing else trims the outermost ones.
+      for (let i = 0; i < drifts.length; i++) {
         const cap = driftCapAt(i, windShift)
         const excess = drifts[i] - cap
         if (excess <= 0) continue
@@ -638,11 +643,14 @@ export function SnowScene({ soundOn, speed, active, alive, sleet = false }: { so
 
       // Density is deliberately steeper than opacity in Alive: the beginning of
       // a snow front is a handful of readable flakes, not a full blizzard at 8% alpha.
+      // Held snow comes in waves, with lulls (snowDrifts.heldSnowfallWave);
+      // the world's own snow has its tides for that.
+      const wave = aliveRef.current ? 1 : heldSnowfallWave(worldClock.wallNow())
       const snowfallMix = aliveRef.current
         ? (nowActive
           ? Math.pow(Math.max(0, weatherMix), 2.8)
           : Math.pow(Math.max(0, weatherMix), 1.35))
-        : weatherMix
+        : weatherMix * wave
       currentSnowfallMix = snowfallMix
       const visualAlpha = aliveRef.current
         ? (nowActive ? 0.58 + weatherMix * 0.42 : Math.sqrt(Math.max(0, weatherMix)))
@@ -660,7 +668,8 @@ export function SnowScene({ soundOn, speed, active, alive, sleet = false }: { so
       audioWeatherMix += (audioTarget - audioWeatherMix) * audioBlend
       const audioDensity = aliveRef.current
         ? (nowActive ? Math.max(snowfallMix, audioWeatherMix * 0.58) : Math.pow(Math.max(0, audioWeatherMix), 0.82))
-        : weatherMix
+        // The wind drops a little in a lull, but never quite goes.
+        : weatherMix * (0.55 + 0.45 * wave)
 
       // Release silent loops only after the existing weather tail is inaudible.
       const needsAudio = nowActive || audioDensity > 0.0001

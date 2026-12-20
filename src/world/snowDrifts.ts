@@ -5,13 +5,40 @@ import { pitchWorld } from './worldState'
  *
  * Drifts are uneven banks: a long swell, skewed so each bank has a gentle
  * windward back and a steeper lee face, with smaller shoulders and dips along
- * it. The pattern is per page (not per snowfall), so a second snowfall builds
- * on the same banks.
+ * it. The pattern belongs to the world (seeded from it, see seedDriftPattern),
+ * not to a snowfall, so a second snowfall builds on the same banks, and every
+ * slice of a recording builds the same ones.
  */
 export const driftPattern = {
   phase: Math.random() * Math.PI * 2,
   /** Which way this world's prevailing wind leans the banks. */
   lean: Math.random() < 0.5 ? -1 : 1,
+}
+
+/** Shape the banks from the world's seed: the same world, the same banks. */
+export function seedDriftPattern(seed: number) {
+  driftPattern.phase = seeded(seed * 0.000917 + 3.1) * Math.PI * 2
+  driftPattern.lean = seeded(seed * 0.000533 + 7.7) < 0.5 ? -1 : 1
+}
+
+const MINUTE = 60_000
+
+/**
+ * Held snow (a sky someone picked, or a long recording) comes in waves rather
+ * than one even fall: heavy spells, lighter ones, and every so often a lull
+ * when it nearly stops for a few minutes before the next wave comes in.
+ * A pure function of the time, so every slice of a recording agrees.
+ * 0.12 (a lull: a few flakes) .. 1 (the full fall).
+ */
+export function heldSnowfallWave(time: number) {
+  const t = time / MINUTE
+  const w = 0.5 + 0.5 * (
+    0.55 * Math.sin((t / 41) * Math.PI * 2 + 0.8) +
+    0.3 * Math.sin((t / 17.3) * Math.PI * 2 + 1.7) +
+    0.15 * Math.sin((t / 6.1) * Math.PI * 2 + 0.4)
+  )
+  const x = Math.max(0, Math.min(1, (w - 0.18) / 0.62))
+  return 0.12 + 0.88 * x * x * (3 - 2 * x)
 }
 
 export function snowDepthCeiling(height: number) {

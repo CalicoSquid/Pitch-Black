@@ -20,6 +20,13 @@
 // with crossfades at quiet moments, then brought to a steady sleep level
 // (about -22 LUFS) with the loud peaks (close thunder, the train horn) capped.
 //
+// --hold snow (or fire, rain, storm) records a held sky instead of the
+// world's own weather: the weather stays put all night while the world's
+// visitors carry on. The ground is never bare then, so slices can't hide
+// their joins on it: instead every slice warms up longer (10 minutes, so its
+// snow is already lying), slices are cut at quiet moments, and each join is
+// a 2-second crossfade (only those seconds are encoded again).
+//
 // Writes <name>.mp4, <name>.chapters.txt, <name>.description.txt and <name>.json.
 
 import { spawn } from 'node:child_process'
@@ -48,7 +55,8 @@ const { values: args } = parseArgs({
     size: { type: 'string', default: '1920x1080' },
     workers: { type: 'string', default: '4' },
     split: { type: 'string', default: 'cycles' }, // 'cycles' (invisible joins) or 'anywhere' (benchmarks)
-    warmup: { type: 'string', default: '30' }, // seconds
+    warmup: { type: 'string' }, // seconds; default 30, or 600 with --hold
+    hold: { type: 'string' }, // snow, fire, rain or storm: a held sky
     encoder: { type: 'string', default: 'x264' }, // x264 or qsv
     out: { type: 'string', default: path.join(ROOT, 'renders') },
     name: { type: 'string' },
@@ -71,7 +79,8 @@ if (args.help || !args.from || (!args.hours && !args.minutes)) {
   --size 1920x1080      1080x1920 for Shorts
   --workers 4           browsers rendering side by side
   --split cycles        cut only where a cycle begins; 'anywhere' for benchmarks
-  --warmup 30           seconds run before each slice and thrown away
+  --hold snow           hold the sky all night: snow, fire, rain or storm
+  --warmup 30           seconds run before each slice and thrown away (600 with --hold)
   --encoder x264        or qsv (Intel Quick Sync)
   --out renders/        where the video, chapters and description go
   --url http://...      record a site that's already running
@@ -83,6 +92,18 @@ if (args.help || !args.from || (!args.hours && !args.minutes)) {
   --plan-workers 4      with --resume: the --workers the earlier run used`)
   process.exit(args.help ? 0 : 1)
 }
+
+const HELD = {
+  snow: { query: { world: 'snow', moon: '1' }, phase: 'snow' },
+  fire: { query: { world: 'ember', moon: '1' }, phase: 'calm', fire: true },
+  rain: { query: { world: 'rain', moon: '1' }, phase: 'rain' },
+  storm: { query: { world: 'rain', moon: '1', storm: '1' }, phase: 'storm' },
+}
+const held = args.hold ? HELD[args.hold] : null
+if (args.hold && !held) throw new Error(`--hold ${args.hold}: snow, fire, rain or storm`)
+const warmupSeconds = Number(args.warmup ?? (held ? 600 : 30))
+/** Frames each held-sky join is crossfaded over (slices render this much past their end). */
+const JOIN_FRAMES = held ? 2 * FPS : 0
 
 const [width, height] = args.size.split('x').map(Number)
 const from = Date.parse(args.from)
@@ -137,7 +158,13 @@ function cutsBetween(startFrame, endFrame, pieces) {
   for (let k = 1; k < pieces; k += 1) {
     const target = from + (startFrame + (k * (endFrame - startFrame)) / pieces) * FRAME
     let at = target
-    if (args.split === 'cycles') {
+    if (held) {
+      // Nothing on screen across the crossfade: look for the nearest quiet minute.
+      for (let offset = 0; offset <= 20 * MINUTE; offset += MINUTE) {
+        const found = [target + offset, target - offset].find((t) => quietAt(t) && quietAt(t + JOIN_FRAMES * FRAME))
+        if (found !== undefined) { at = found; break }
+      }
+    } else if (args.split === 'cycles') {
       // A slice starts on bare ground, so don't cut while snow or a scar could be lying.
       const [start, end] = cycleBounds(target)
       const near = target - start <= end - target ? start : end
@@ -243,9 +270,9 @@ async function renderSlice(site, slice, dir, progress) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 })
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
-    const warmupFrames = Math.round((Number(args.warmup) * 1000) / FRAME)
+    const warmupFrames = Math.round((warmupSeconds * 1000) / FRAME)
     const startsAt = from + (slice.start - warmupFrames) * FRAME
-    const query = new URLSearchParams({ world: 'black', alive: '1', night, time: 'manual', timeStart: new Date(startsAt).toISOString(), record: '1', ...(args.sound ? { sound: '1' } : {}) })
+    const query = new URLSearchParams({ ...(held ? held.query : { world: 'black', alive: '1' }), night, time: 'manual', timeStart: new Date(startsAt).toISOString(), record: '1', ...(args.sound ? { sound: '1' } : {}) })
     await page.goto(`${site.url}/?${query}`)
     await page.waitForSelector('html[data-tqw-booted="1"]', { timeout: 60_000 })
 
@@ -293,7 +320,11 @@ async function renderSlice(site, slice, dir, progress) {
     }
 
     const file = path.join(dir, `slice-${slice.index}.mp4`)
-    const videoEncoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', ...ENCODERS[args.encoder], '-r', String(FPS), file], { stdio: ['pipe', 'inherit', 'inherit'] })
+    // Held skies: run on past the end for the crossfade into the next slice,
+    // with keyframes where the joins will be cut, so the rest is only copied.
+    const overlap = slice.end < totalFrames ? JOIN_FRAMES : 0
+    const keyframes = held ? ['-force_key_frames', `expr:eq(n,${JOIN_FRAMES})+eq(n,${slice.end - slice.start})`] : []
+    const videoEncoder = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-', ...ENCODERS[args.encoder], ...keyframes, '-r', String(FPS), file], { stdio: ['pipe', 'inherit', 'inherit'] })
     const videoDone = once(videoEncoder, 'exit')
 
     const cdp = await page.context().newCDPSession(page)
@@ -311,7 +342,7 @@ async function renderSlice(site, slice, dir, progress) {
 
     let reused = 0
     let seam = 1
-    for (let frame = slice.start; frame < slice.end; frame += 1) {
+    for (let frame = slice.start; frame < slice.end + overlap; frame += 1) {
       if (seams[seam] === frame) {
         await endSegment(seam - 1)
         await beginSegment(seam)
@@ -327,7 +358,7 @@ async function renderSlice(site, slice, dir, progress) {
       if (jpeg === last) reused += 1
       last = jpeg
       if (!videoEncoder.stdin.write(jpeg)) await once(videoEncoder.stdin, 'drain')
-      progress.done += 1
+      if (frame < slice.end) progress.done += 1
     }
     await cdp.send('Page.stopScreencast').catch(() => {})
     if (args.sound) await endSegment(seam - 1)
@@ -352,7 +383,7 @@ function soundFile(dir, slice, i) {
  */
 async function finishedSlice(slice, dir) {
   const file = path.join(dir, `slice-${slice.index}.mp4`)
-  const warmupFrames = Math.round((Number(args.warmup) * 1000) / FRAME)
+  const warmupFrames = Math.round((warmupSeconds * 1000) / FRAME)
   const seams = args.sound ? soundSeams(slice, warmupFrames) : []
   const marked = await stat(path.join(dir, `slice-${slice.index}.done`)).then(() => true, () => false)
   if (!(await stat(file).then((s) => s.size > 0, () => false))) return null
@@ -428,7 +459,10 @@ const outDir = path.resolve(args.out)
 const sliceDir = path.join(outDir, `.slices-${name}`)
 await mkdir(sliceDir, { recursive: true })
 
-const chapters = world.chaptersFor(plan, from, to)
+// The Christmas bells ring at local midnight (src/alive/ChristmasBells.tsx).
+const christmasMidnight = new Date(new Date(from).getFullYear(), 11, 25).getTime()
+const extra = christmasMidnight > from && christmasMidnight < to ? [{ at: christmasMidnight, title: 'Midnight bells' }] : []
+const chapters = world.chaptersFor(plan, from, to, { held: held ? { phase: held.phase, fire: held.fire } : undefined, extra })
 const chapterList = world.chapterText(chapters, from)
 const shower = world.showerAt(from + duration / 2)
 const description = [
@@ -484,6 +518,28 @@ const listFile = path.join(sliceDir, 'slices.txt')
 await writeFile(listFile, results.map((r) => `file '${r.file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'))
 const video = path.join(outDir, `${name}.mp4`)
 const picture = args.sound ? path.join(sliceDir, 'picture.mp4') : video
+if (held && results.length > 1) {
+  // Each slice's own frames, copied, with a crossfade encoded at every join.
+  const parts = []
+  for (const [k, r] of results.entries()) {
+    const length = r.slice.end - r.slice.start
+    const skip = k > 0 ? JOIN_FRAMES : 0
+    const body = path.join(sliceDir, `body-${r.slice.index}.mp4`)
+    // Cut exactly on the keyframe (a hair later would drop the frame on it).
+    await ffmpeg([...(skip ? ['-ss', (skip / FPS).toFixed(4)] : []), '-i', r.file, '-frames:v', String(length - skip), '-c', 'copy', '-an', body], `cutting slice ${r.slice.index}`)
+    parts.push(body)
+    const next = results[k + 1]
+    if (!next) continue
+    const join = path.join(sliceDir, `join-${r.slice.index}.mp4`)
+    await ffmpeg([
+      '-ss', (length / FPS).toFixed(4), '-i', r.file, '-i', next.file,
+      '-filter_complex', `[0:v]trim=end_frame=${JOIN_FRAMES},setpts=PTS-STARTPTS[a];[1:v]trim=end_frame=${JOIN_FRAMES},setpts=PTS-STARTPTS[b];[a][b]xfade=transition=fade:duration=${JOIN_FRAMES / FPS}:offset=0,format=yuv420p[v]`,
+      '-map', '[v]', '-frames:v', String(JOIN_FRAMES), ...ENCODERS[args.encoder], '-r', String(FPS), join,
+    ], `crossfading into slice ${next.slice.index}`)
+    parts.push(join)
+  }
+  await writeFile(listFile, parts.map((file) => `file '${file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n'))
+}
 await ffmpeg(['-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-movflags', '+faststart', picture], 'joining the slices')
 
 let loudness = null

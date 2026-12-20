@@ -10,7 +10,7 @@
 // ten seconds long. Moments closer together than that keep the first.
 
 import { cardKind, nameOne } from './morningCard'
-import { isNotable, isVeryRare, type AlivePhase, type WorldPlan } from './worldPlan'
+import { isNotable, isVeryRare, lifeFitsPhase, rareFitsPhase, type AlivePhase, type WorldPlan } from './worldPlan'
 
 export type Chapter = { at: number; title: string; veryRare?: boolean }
 
@@ -28,17 +28,33 @@ const WEATHER_TITLES: Partial<Record<AlivePhase, string>> = {
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-export function chaptersFor(plan: WorldPlan, from: number, to: number): Chapter[] {
-  const moments: Chapter[] = []
+export type ChapterOptions = {
+  /**
+   * A held sky (a recording with its weather picked): no weather chapters, and
+   * only the moments that can show in that weather. `fire` keeps the lantern
+   * walker away, as the page does.
+   */
+  held?: { phase: AlivePhase; fire?: boolean }
+  /** Moments from outside the plan (the Christmas bells). */
+  extra?: Chapter[]
+}
 
-  for (let segment = plan.weatherAt(from); segment.startsAt < to; segment = plan.weatherAt(segment.endsAt)) {
-    const title = segment.phase === 'rain' && segment.previousPhase === 'ember' ? 'Rain puts out the fire' : WEATHER_TITLES[segment.phase]
-    if (title && segment.startsAt > from) moments.push({ at: segment.startsAt, title })
+export function chaptersFor(plan: WorldPlan, from: number, to: number, options: ChapterOptions = {}): Chapter[] {
+  const moments: Chapter[] = [...(options.extra ?? []).filter((moment) => moment.at > from && moment.at < to)]
+  const held = options.held
+
+  if (!held) {
+    for (let segment = plan.weatherAt(from); segment.startsAt < to; segment = plan.weatherAt(segment.endsAt)) {
+      const title = segment.phase === 'rain' && segment.previousPhase === 'ember' ? 'Rain puts out the fire' : WEATHER_TITLES[segment.phase]
+      if (title && segment.startsAt > from) moments.push({ at: segment.startsAt, title })
+    }
   }
 
   for (const event of plan.eventsBetween(from, to)) {
     const kind = cardKind(event)
     if (!kind || !isNotable(event)) continue
+    if (held && event.type === 'rare' && !rareFitsPhase(event.rare, held.phase)) continue
+    if (held && event.type === 'life' && (!lifeFitsPhase(event.life.kind, held.phase) || (held.fire && event.life.kind === 'lantern'))) continue
     const veryRare = isVeryRare(event)
     moments.push({ at: event.at, title: capitalize(nameOne(kind)), ...(veryRare ? { veryRare } : {}) })
   }
