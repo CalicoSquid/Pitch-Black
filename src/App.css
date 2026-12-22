@@ -822,6 +822,15 @@
   color: rgba(255,255,255,.19);
 }
 
+/* The one thing worth reading before the first tap. */
+.first-visit-sound {
+  margin-top: 6px;
+  font-size: clamp(14px, 1.3vw, 16px);
+  line-height: 1.4;
+  letter-spacing: .03em;
+  color: rgba(255,255,255,.68);
+}
+
 /* Obsolete helper copy is intentionally gone from the DOM; keep legacy class
    inert in case an old cached shell briefly overlaps a new stylesheet. */
 
@@ -1742,7 +1751,7 @@ html[data-render-quality="low"] .utility-panel {
   font-size: 11px;
   letter-spacing: .32em;
   text-transform: lowercase;
-  color: rgba(255,255,255,.34);
+  color: rgba(255,255,255,.58);
   opacity: 0;
   transition: opacity 1.6s ease;
 }
@@ -1799,7 +1808,7 @@ html[data-render-quality="low"] .utility-panel {
 @media (prefers-reduced-motion: reduce) {
   .hold-glow.gathering, .hold-glow.released, .hold-glow.fizzle { animation-duration: 1ms; }
 }
-@keyframes sound-hint-breathe { 50% { color: rgba(255,255,255,.2); } }
+@keyframes sound-hint-breathe { 50% { color: rgba(255,255,255,.4); } }
 @media (prefers-reduced-motion: reduce) {
   .sound-hint, .sound-hint.visible { animation: none; transition-duration: 0ms; }
 }

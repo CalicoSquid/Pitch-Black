@@ -1,5 +1,6 @@
-import { seededFrac, clamp01, smoothStep, smoothPulse, fbm2D, distantRidgeY, drawLandSilhouette, lakeTopY } from '../world/distantLandscape'
+import { seededFrac, clamp01, smoothStep, distantRidgeY, drawLandSilhouette, lakeTopY } from '../world/distantLandscape'
 import { createCanvasSurface, requestSceneFrame, cancelSceneFrame } from '../rendering/canvasBudget'
+import { isShortLandscape, stormClouds, stormSeed, type StormCloudKind, type StormCloudTextures } from '../rendering/stormClouds'
 import { useEffect, useRef } from 'react'
 import type { Scene } from '../types'
 import { loadPitchAudioAsset } from '../audio/audioAssets'
@@ -19,13 +20,8 @@ import {
 } from '../world/worldState'
 import { realClock, worldClock } from '../world/worldClock'
 
-type StormDensityLayerKind = 'upper' | 'main'
-
 type StormDensityLayer = {
-  kind: StormDensityLayerKind
-  bodyCanvas: HTMLCanvasElement
-  glowCanvas: HTMLCanvasElement
-  revealCanvas: HTMLCanvasElement
+  kind: StormCloudKind
   renderWidth: number
   renderHeight: number
   phaseX: number
@@ -48,136 +44,16 @@ function between(min: number, max: number) {
   return min + Math.random() * (max - min)
 }
 
-function createTintedCanvas(width: number, height: number) {
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  return canvas
-}
-
-/**
- * Generate a low-resolution cloud-density field once, then let browser scaling do the
- * softening at runtime. This avoids per-frame blur or visible geometric construction.
- */
+/** Where a cloud layer sits and how it moves on this screen. Cheap: the painting is separate. */
 function createStormDensityLayer(
   viewportWidth: number,
   viewportHeight: number,
-  kind: StormDensityLayerKind,
+  kind: StormCloudKind,
 ): StormDensityLayer {
-  const shortLandscape = viewportWidth > viewportHeight * 1.35 && viewportHeight <= 520
-  const seed = kind === 'upper' ? 27.4 : 83.2
-  const mapWidth = shortLandscape ? 320 : viewportWidth < 700 ? 360 : 460
-  const mapHeight = kind === 'upper'
-    ? (shortLandscape ? 120 : 170)
-    : (shortLandscape ? 145 : 210)
-  const density = new Float32Array(mapWidth * mapHeight)
-
-  for (let y = 0; y < mapHeight; y++) {
-    const ny = y / (mapHeight - 1)
-
-    for (let x = 0; x < mapWidth; x++) {
-      const nx = x / (mapWidth - 1)
-
-      // Build the storm as a continuous ceiling with an irregular, torn lower
-      // edge rather than a collection of rounded cloud bodies. Long horizontal
-      // wavelengths establish the front; smaller warped noise only breaks up
-      // the underside and internal density.
-      const broadBase = fbm2D(nx * 0.92 + 3.2, 1.7, seed + 8.4)
-      const midBase = fbm2D(nx * 2.45 + 7.8, 4.1, seed + 17.9)
-      const fineBase = fbm2D(nx * 5.2 + 1.4, 2.8, seed + 29.6)
-      const cloudBase = kind === 'upper'
-        ? 0.49 + broadBase * 0.115 + midBase * 0.050 + fineBase * 0.016
-        : 0.665 + broadBase * 0.105 + midBase * 0.064 + fineBase * 0.020
-
-      const warpX = fbm2D(nx * 1.35 + 5.1, ny * 1.05 + 2.2, seed + 41.3) * 0.095
-      const warpY = fbm2D(nx * 1.05 + 8.4, ny * 1.55 + 0.9, seed + 53.7) * 0.070
-      const interior = fbm2D((nx + warpX) * 1.55 + 2.0, (ny + warpY) * 1.15 + 5.5, seed + 67.2)
-      const medium = fbm2D((nx - warpX * 0.45) * 3.6 + 6.3, (ny + warpY) * 2.8 + 1.8, seed + 79.9)
-      const detail = fbm2D(nx * 7.8 + 1.1, ny * 5.9 + 8.2, seed + 96.4)
-
-      const signedDepth = cloudBase - ny
-      const ceilingMass = smoothStep(clamp01((signedDepth + (kind === 'upper' ? 0.17 : 0.20)) / (kind === 'upper' ? 0.25 : 0.29)))
-      const internalVariation = clamp01(0.82 + interior * 0.22 + medium * 0.11 + detail * 0.035)
-
-      // Wisps extend below the main deck only where the noise supports them;
-      // this makes the base fray and dissolve instead of forming scallops.
-      const undersideBand = 1 - smoothStep(clamp01(Math.abs(ny - cloudBase) / (kind === 'upper' ? 0.22 : 0.25)))
-      const wispNoise = clamp01((fbm2D(nx * 2.15 + 9.1, ny * 4.15 + 3.7, seed + 121.8) + 0.30) * 1.18)
-      const hangingNoise = clamp01((fbm2D(nx * 4.9 + 2.7, ny * 2.25 + 6.8, seed + 143.6) + 0.22) * 1.10)
-      const belowBase = smoothStep(clamp01((ny - cloudBase + 0.025) / 0.17))
-      const wisps = undersideBand * belowBase * wispNoise * hangingNoise * (kind === 'upper' ? 0.22 : 0.34)
-
-      // Sparse broad thinning keeps the cloud deck alive without punching round
-      // holes into it. The storm remains one coherent moving atmospheric mass.
-      const thinning = fbm2D(nx * 1.18 + 11.3, ny * 0.86 + 1.5, seed + 171.2)
-      const openness = 0.90 + thinning * 0.11
-      let localDensity = ceilingMass * internalVariation * openness + wisps
-      localDensity = clamp01(localDensity)
-      localDensity = smoothStep(localDensity)
-
-      density[y * mapWidth + x] = localDensity
-    }
-  }
-
-  const bodyCanvas = createTintedCanvas(mapWidth, mapHeight)
-  const glowCanvas = createTintedCanvas(mapWidth, mapHeight)
-  const revealCanvas = createTintedCanvas(mapWidth, mapHeight)
-  const bodyCtx = bodyCanvas.getContext('2d')!
-  const glowCtx = glowCanvas.getContext('2d')!
-  const revealCtx = revealCanvas.getContext('2d')!
-  const bodyImage = bodyCtx.createImageData(mapWidth, mapHeight)
-  const glowImage = glowCtx.createImageData(mapWidth, mapHeight)
-  const revealImage = revealCtx.createImageData(mapWidth, mapHeight)
-  const bodyPixels = bodyImage.data
-  const glowPixels = glowImage.data
-  const revealPixels = revealImage.data
-
-  for (let y = 0; y < mapHeight; y++) {
-    const ny = y / (mapHeight - 1)
-    for (let x = 0; x < mapWidth; x++) {
-      const i = y * mapWidth + x
-      const d = density[i]
-      const below = y < mapHeight - 1 ? density[i + mapWidth] : 0
-      const below2 = y < mapHeight - 2 ? density[i + mapWidth * 2] : 0
-      const above = y > 0 ? density[i - mapWidth] : d
-      const edge = clamp01((d - below) * 2.4)
-      const internal = clamp01((d - above) * 1.9)
-      const lowerMask = smoothPulse(0.14, 0.30, 0.88, 1.00, ny)
-      const moonBias = 0.70 + 0.30 * (1 - Math.abs((x / (mapWidth - 1)) - 0.5) * 2)
-      const wispMask = smoothPulse(0.22, 0.42, 0.86, 0.98, ny)
-
-      const bodyAlpha = Math.round(Math.pow(d, 1.15) * (kind === 'upper' ? 150 : 181))
-      const glowAlpha = Math.round(clamp01(edge * 0.78 + (d - below2) * 0.22) * lowerMask * moonBias * (kind === 'upper' ? 19 : 29))
-      const revealAlpha = Math.round(clamp01(d * 0.40 + edge * 1.02 + internal * 0.58 + wispMask * d * 0.16) * (kind === 'upper' ? 118 : 158))
-      const softFold = Math.round(clamp01(internal * 0.60 + d * 0.14) * (kind === 'upper' ? 24 : 34))
-
-      const bi = i * 4
-      bodyPixels[bi] = kind === 'upper' ? 5 : 3
-      bodyPixels[bi + 1] = kind === 'upper' ? 6 : 4
-      bodyPixels[bi + 2] = kind === 'upper' ? 8 : 6
-      bodyPixels[bi + 3] = bodyAlpha
-
-      glowPixels[bi] = 130
-      glowPixels[bi + 1] = 138
-      glowPixels[bi + 2] = 146
-      glowPixels[bi + 3] = glowAlpha
-
-      revealPixels[bi] = 112 + softFold
-      revealPixels[bi + 1] = 120 + softFold
-      revealPixels[bi + 2] = 128 + softFold
-      revealPixels[bi + 3] = revealAlpha
-    }
-  }
-
-  bodyCtx.putImageData(bodyImage, 0, 0)
-  glowCtx.putImageData(glowImage, 0, 0)
-  revealCtx.putImageData(revealImage, 0, 0)
-
+  const shortLandscape = isShortLandscape(viewportWidth, viewportHeight)
+  const seed = stormSeed(kind)
   return {
     kind,
-    bodyCanvas,
-    glowCanvas,
-    revealCanvas,
     renderWidth: Math.round(viewportWidth * (kind === 'upper' ? 1.24 : 1.16)),
     renderHeight: Math.round(viewportHeight * (kind === 'upper'
       ? (shortLandscape ? 0.45 : 0.61)
@@ -744,7 +620,7 @@ export function StormLayer({
       return clamp01(upper * 0.34 + main * 0.66)
     }
 
-    const drawDensityLayer = (layer: StormDensityLayer, time: number, flash: number) => {
+    const drawDensityLayer = (layer: StormDensityLayer, clouds: StormCloudTextures, time: number, flash: number) => {
       const presence = getLayerPresence(layer, time)
       if (presence < 0.001) return
 
@@ -755,14 +631,14 @@ export function StormLayer({
         + Math.sin(time * (layer.kind === 'upper' ? 0.000006 : 0.000009) + layer.phaseY) * layer.driftY
 
       ctx.globalAlpha = 0.28 + settled * (layer.kind === 'upper' ? 0.64 : 0.80)
-      ctx.drawImage(layer.bodyCanvas, x, y, layer.renderWidth, layer.renderHeight)
+      ctx.drawImage(clouds.bodyCanvas, x, y, layer.renderWidth, layer.renderHeight)
 
       ctx.globalAlpha = settled * (layer.kind === 'upper' ? 0.68 : 0.84)
-      ctx.drawImage(layer.glowCanvas, x, y, layer.renderWidth, layer.renderHeight)
+      ctx.drawImage(clouds.glowCanvas, x, y, layer.renderWidth, layer.renderHeight)
 
       if (flash > 0) {
         ctx.globalAlpha = flash * settled * (layer.kind === 'upper' ? 0.90 : 1.00)
-        ctx.drawImage(layer.revealCanvas, x, y, layer.renderWidth, layer.renderHeight)
+        ctx.drawImage(clouds.revealCanvas, x, y, layer.renderWidth, layer.renderHeight)
       }
     }
 
@@ -918,8 +794,18 @@ export function StormLayer({
       ctx.fillStyle = `rgba(0, 0, 0, ${0.065 * cloudCoverage})`
       ctx.fillRect(0, height * 0.60, width, height * 0.40)
 
-      if (upperLayer) drawDensityLayer(upperLayer, time, flash)
-      if (mainLayer) drawDensityLayer(mainLayer, time, flash)
+      if (cloudCoverage >= 0.003) {
+        // Both layers appear together once painted. A storm rolls in over most
+        // of a minute, so a few ms a frame is ready in good time; one that is
+        // already overhead (or being recorded) needs its clouds at once.
+        const budget = worldClock.manual || cloudCoverage > 0.2 ? Infinity : 5
+        const upperClouds = upperLayer && stormClouds(width, height, 'upper', budget)
+        const mainClouds = upperClouds && mainLayer && stormClouds(width, height, 'main', budget)
+        if (upperLayer && mainLayer && upperClouds && mainClouds) {
+          drawDensityLayer(upperLayer, upperClouds, time, flash)
+          drawDensityLayer(mainLayer, mainClouds, time, flash)
+        }
+      }
       ctx.globalAlpha = 1
 
       const forcedVisualMix = time < forcedVisualUntil ? 1 : 0

@@ -75,6 +75,8 @@ type VisualTestMode = 'fog' | 'storm' | 'moon-veil' | 'owl' | 'owl-army' | 'owl-
 
 const PREFERENCES_STORAGE_KEY = 'pitchblack-preferences-v2'
 const FIRST_VISIT_STORAGE_KEY = 'this-quiet-world-welcomed-v2'
+// '0' once someone turns Keep screen on off: it stays off until they turn it on.
+const KEEP_AWAKE_STORAGE_KEY = 'this-quiet-world-keep-awake'
 const SLEEP_FADE_MS = 60_000
 
 // The page opens on the world, already running, with sound waiting for the
@@ -288,7 +290,15 @@ function App() {
   const [sleepTimerEndAt, setSleepTimerEndAt] = useState<number | null>(null)
   const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number | null>(null)
   const [sleepTimerRemaining, setSleepTimerRemaining] = useState(0)
-  const [keepAwake, setKeepAwake] = useState(false)
+  const [keepAwakeAllowed, setKeepAwakeAllowed] = useState(() => {
+    try {
+      return window.localStorage.getItem(KEEP_AWAKE_STORAGE_KEY) !== '0'
+    } catch {
+      return true
+    }
+  })
+  // Turned on by hand: holds even with the sound off.
+  const [keepAwakeAsked, setKeepAwakeAsked] = useState(false)
   const [wakeLockActive, setWakeLockActive] = useState(false)
   const [alarmWakeLockRequested, setAlarmWakeLockRequested] = useState(false)
   const [wakeLockSupported] = useState(() => typeof navigator !== 'undefined' && 'wakeLock' in navigator)
@@ -315,7 +325,8 @@ function App() {
   useRevealTest(testMode === 'reveal')
   useHorizonTest(testMode === 'horizon')
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null)
-  const wakeLockOwnersRef = useRef(new Set<'manual' | 'alarm'>())
+  const wakeLockPendingRef = useRef<Promise<boolean> | null>(null)
+  const wakeLockOwnersRef = useRef(new Set<'awake' | 'alarm'>())
   const entryWorldClaimedRef = useRef(!isWeatherEntry(entryMode))
   const entryClockClaimedRef = useRef(entryMode !== 'clock')
   const lastWorldTapRef = useRef<{ at: number; x: number; y: number } | null>(null)
@@ -490,6 +501,10 @@ function App() {
     }
   }, [awaitingSoundTap])
   const soundHintVisible = awaitingSoundTap && soundOn
+  // A phone that locks itself silences the world. So the screen stays on while
+  // there is sound, and is let go when the sound ends (the sleep timer, mute).
+  const keepAwake = wakeLockSupported && testMode === null && !recording && !embedded
+    && keepAwakeAllowed && (keepAwakeAsked || (soundOn && !awaitingSoundTap))
 
   const dismissFirstVisit = useCallback(() => {
     setFirstVisit(false)
@@ -789,8 +804,15 @@ function App() {
     const wakeLock = (navigator as WakeLockNavigator).wakeLock
     if (!wakeLock) return false
 
-    try {
+    // One request at a time, or a quick second tap would leave a lock behind.
+    if (wakeLockPendingRef.current) return wakeLockPendingRef.current
+    const request = (async () => {
       const sentinel = await wakeLock.request('screen')
+      if (wakeLockOwnersRef.current.size === 0) {
+        // Nobody wants it any more: let go before it is ever used.
+        await sentinel.release()
+        return false
+      }
       wakeLockRef.current = sentinel
       setWakeLockActive(true)
       sentinel.addEventListener('release', () => {
@@ -800,27 +822,37 @@ function App() {
         }
       })
       return true
-    } catch {
-      return false
-    }
+    })().catch(() => false)
+    wakeLockPendingRef.current = request
+    void request.finally(() => { wakeLockPendingRef.current = null })
+    return request
   }, [wakeLockSupported])
 
-  const toggleKeepAwake = async () => {
-    if (keepAwake) {
-      setKeepAwake(false)
-      wakeLockOwnersRef.current.delete('manual')
-      if (wakeLockOwnersRef.current.size === 0) await releaseWakeLock()
-      return
-    }
-
-    wakeLockOwnersRef.current.add('manual')
-    const acquired = await acquireWakeLock()
-    if (acquired) {
-      setKeepAwake(true)
-    } else {
-      wakeLockOwnersRef.current.delete('manual')
+  const toggleKeepAwake = () => {
+    const next = !keepAwake
+    setKeepAwakeAllowed(next)
+    setKeepAwakeAsked(next)
+    try {
+      window.localStorage.setItem(KEEP_AWAKE_STORAGE_KEY, next ? '1' : '0')
+    } catch {
+      // Still applies to this visit when storage is unavailable.
     }
   }
+
+  useEffect(() => {
+    if (!keepAwake) return
+    const owners = wakeLockOwnersRef.current
+    owners.add('awake')
+    void Promise.resolve().then(acquireWakeLock)
+    // Some browsers only agree during a finished tap, so ask again on the next one.
+    const retry = () => { if (!wakeLockRef.current) void acquireWakeLock() }
+    document.addEventListener('click', retry, { capture: true, passive: true })
+    return () => {
+      document.removeEventListener('click', retry, true)
+      owners.delete('awake')
+      if (owners.size === 0) void releaseWakeLock()
+    }
+  }, [keepAwake, acquireWakeLock, releaseWakeLock])
 
   const requestAlarmWakeLock = useCallback(async () => {
     setAlarmWakeLockRequested(true)
@@ -1357,7 +1389,8 @@ function App() {
       <div hidden={showUtilities || sunrisePanelOpen || sleepTimerPanelOpen} className={`first-visit-whisper ${firstVisit ? 'visible' : ''}`} aria-hidden={!firstVisit}>
         <h1 className="first-visit-title">This Quiet World</h1>
         <div className="first-visit-hint">A small night world, already running. It’s yours, and it keeps going while you sleep.</div>
-        <div className="first-visit-secondary">{soundHintVisible ? 'Tap anywhere for sound. ' : ''}Double-tap for fullscreen.</div>
+        {soundHintVisible && <div className="first-visit-sound">Tap anywhere for sound.</div>}
+        <div className="first-visit-secondary">Double-tap for fullscreen.</div>
       </div>
 
       <div className={`shower-note ${(lanternNotes.visible || showerNote.visible) && !showUtilities ? 'visible' : ''} ${lanternNotes.visible ? 'wraps' : ''}`} aria-hidden={!(lanternNotes.visible || showerNote.visible)}>
@@ -1569,7 +1602,7 @@ function App() {
           <button
             type="button"
             className={`utility-menu-row ${keepAwake ? 'active' : ''}`}
-            onClick={() => void toggleKeepAwake()}
+            onClick={toggleKeepAwake}
             aria-pressed={wakeLockSupported ? keepAwake : undefined}
             disabled={!wakeLockSupported}
           >
@@ -1578,8 +1611,10 @@ function App() {
               <small>{!wakeLockSupported
                 ? 'Not available in this browser'
                 : wakeLockActive
-                  ? 'Screen wake lock is active'
-                  : 'Ask the browser to stay awake'}</small>
+                  ? 'On while there is sound. Best plugged in'
+                  : keepAwake
+                    ? 'Waiting for the browser to agree'
+                    : 'Off: the sound stops if a phone locks'}</small>
             </span>
             {wakeLockSupported
               ? <span className="quiet-switch" aria-hidden="true"><i /></span>

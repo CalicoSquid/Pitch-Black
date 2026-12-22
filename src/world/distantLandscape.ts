@@ -55,6 +55,54 @@ export function fbm2D(x: number, y: number, seed: number) {
   return total / normalizer
 }
 
+const LATTICE = 160
+
+/**
+ * fbm2D for one seed, remembering the lattice values it has already worked out.
+ * Gives exactly the same numbers, far faster when filling a whole texture.
+ */
+export function landNoise(seed: number) {
+  const octaves = [0, 1, 2, 3].map((octave) => ({
+    seed: seed + octave * 19.3,
+    known: new Float64Array(LATTICE * LATTICE).fill(-1),
+  }))
+
+  const corner = (octave: { seed: number; known: Float64Array }, ix: number, iy: number) => {
+    if (ix < 0 || iy < 0 || ix >= LATTICE || iy >= LATTICE) return hash2D(ix, iy, octave.seed)
+    const i = iy * LATTICE + ix
+    let value = octave.known[i]
+    if (value < 0) {
+      value = hash2D(ix, iy, octave.seed)
+      octave.known[i] = value
+    }
+    return value
+  }
+
+  return (x: number, y: number) => {
+    let total = 0
+    let amplitude = 0.58
+    let frequency = 1
+    let normalizer = 0
+    for (const octave of octaves) {
+      const px = x * frequency
+      const py = y * frequency
+      const ix = Math.floor(px)
+      const iy = Math.floor(py)
+      const fx = smoothStep(px - ix)
+      const fy = smoothStep(py - iy)
+      const v00 = corner(octave, ix, iy)
+      const v01 = corner(octave, ix, iy + 1)
+      const a = v00 + (corner(octave, ix + 1, iy) - v00) * fx
+      const b = v01 + (corner(octave, ix + 1, iy + 1) - v01) * fx
+      total += ((a + (b - a) * fy) * 2 - 1) * amplitude
+      normalizer += amplitude
+      amplitude *= 0.52
+      frequency *= 2.03
+    }
+    return total / normalizer
+  }
+}
+
 /*
  * The hidden land: one place, the same for everyone, that light reveals.
  *

@@ -75,7 +75,7 @@ test('after a night of quiet, the first tap shows what played, in your world', a
   const expected = notableKinds(BUSY_SEED, ...NIGHT)
   for (const kind of expected) {
     const [one, many] = NAMES[kind]
-    expect(text.includes(one) || text.includes(many), `card mentions ${kind}: ${text}`).toBe(true)
+    expect(text.includes(one.toLowerCase()) || text.includes(many.toLowerCase()), `card mentions ${kind}: ${text}`).toBe(true)
   }
   expect(text).not.toContain('kept going')
 
@@ -149,7 +149,7 @@ test('tap a moment on the card and it plays again', async ({ page }) => {
   await expect(sky).toHaveCount(0)
 
   const [one, many] = NAMES[kind]
-  await card(page).getByRole('button', { name: new RegExp(`^See again: (${one}|\\d+ ${many})`) }).click()
+  await card(page).getByRole('button', { name: new RegExp(`^See again: (${one}|\\d+ ${many})( at |$)`) }).click()
   await expect(card(page)).not.toBeVisible()
   await expect(sky).toHaveCount(1)
 
