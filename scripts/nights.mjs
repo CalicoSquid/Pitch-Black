@@ -25,7 +25,7 @@ export const VIDEO_NIGHTS = [
     description: 'Twelve hours of Christmas Eve on a dark screen: soft snow and wind, sleigh bells passing over, and far-off church bells at midnight. No mid-roll ads.',
     h1: 'Christmas Eve: 12 hours of snow',
     lead: 'A dark screen for the night before Christmas, where little things happen if you wait.',
-    alt: 'A full moon over snowy mountains, a lone oak and a lake, with a sleigh crossing the sky',
+    alt: 'A full moon over snowdrifts at night, a small lit Christmas tree, and a sleigh crossing the sky',
     blurb: 'Snow all night, a sleigh that keeps coming back, and bells at midnight.',
     body: [
       ['One snowy night', 'It snows softly all night. There’s a small lit tree across the water, someone passes with a lantern, and a night train runs along the far shore. An owl has a strange encounter. A sleigh crosses the sky eleven times, bells and all, and near morning, once, a supernova lights up the mountains.'],
