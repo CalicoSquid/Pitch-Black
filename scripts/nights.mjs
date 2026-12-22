@@ -1,10 +1,12 @@
 // The nights: /nights/ and /nights/N/, one page per twelve-hour video. npm run nights
 //
-// To add a night: put its thumbnail at public/nights/night-N.jpg, add an entry
+// To add a night: put its thumbnail in public/nights/, add an entry
 // below (newest first; the chapters are the recording's .chapters.txt), run
 // this, then add /nights/N/ to vite.config.ts and public/sitemap.xml
 // (tests/discovery-pages.test.mjs checks both). The generated index.html files
-// are committed, so the build stays a plain Vite build.
+// are committed. To change a picture, give the file a new name: the service
+// worker keeps pictures by name, so a returning visitor would see the old one.
+// The pages are plain files, so the build stays a plain Vite build.
 
 import { writeFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
@@ -17,6 +19,7 @@ const LENGTH = 43_190 // 11:59:50
 export const VIDEO_NIGHTS = [
   {
     n: 10,
+    image: 'night-10-snow.jpg',
     video: 'YER7sSAiqR4',
     uploaded: '2026-12-22',
     name: 'Christmas Eve, snow and a sleigh',
@@ -62,6 +65,7 @@ export const VIDEO_NIGHTS = [
   },
   {
     n: 18,
+    image: 'night-18.jpg',
     video: 'Zro2Isol1ko',
     uploaded: '2026-12-20',
     name: 'Rain, snow and a supernova',
@@ -115,7 +119,7 @@ export const VIDEO_NIGHTS = [
 const esc = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')
 const seconds = (time) => time.split(':').map(Number).reduce((total, part) => total * 60 + part, 0)
 const watchUrl = (night) => `https://www.youtube.com/watch?v=${night.video}`
-const imageUrl = (night) => `${SITE}/nights/night-${night.n}.jpg`
+const imageUrl = (night) => `${SITE}/nights/${night.image}`
 
 export function chaptersOf(night) {
   return night.chapters.trim().split('\n').map((line) => {
@@ -188,7 +192,7 @@ function nightPage(night) {
     <p class="lead">${night.lead}</p>
     <div class="player" id="player">
       <button type="button" aria-label="Play Night No. ${night.n} (12 hours) from YouTube">
-        <img src="/nights/night-${night.n}.jpg" width="1280" height="720" alt="${esc(night.alt)}" />
+        <img src="/nights/${night.image}" width="1280" height="720" alt="${esc(night.alt)}" />
         <span class="play" aria-hidden="true"></span>
       </button>
     </div>
@@ -240,7 +244,7 @@ function listPage() {
     <h1>12-hour black screen sleep videos</h1>
     <p class="lead">Whole nights of This Quiet World, recorded for your TV or a tablet by the bed: a dark screen with rain, snow and night sounds, where little things happen if you wait.</p>
     <div class="nights">
-${VIDEO_NIGHTS.map((night) => `      <a href="/nights/${night.n}/"><img src="/nights/night-${night.n}.jpg" width="1280" height="720" alt="${esc(night.alt)}" /><h2>No. ${night.n}: ${esc(night.name)}</h2><p>${night.blurb}</p></a>`).join('\n')}
+${VIDEO_NIGHTS.map((night) => `      <a href="/nights/${night.n}/"><img src="/nights/${night.image}" width="1280" height="720" alt="${esc(night.alt)}" /><h2>No. ${night.n}: ${esc(night.name)}</h2><p>${night.blurb}</p></a>`).join('\n')}
     </div>
     <h2>Why a video, and why the website?</h2>
     <p>The video is for a TV, a projector or a speaker that can’t open a web page. <a href="/">The website</a> is the same world live: it keeps going while the tab is closed, always gives you your own night, and in the morning tells you what you missed. Both stay mostly black.</p>

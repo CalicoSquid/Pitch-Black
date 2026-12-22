@@ -73,7 +73,7 @@ test('sitemap, Vite entries, redirects, About and the app agree on the new route
     assert.ok(vite.includes(`'${page}/index.html'`), page)
     assert.ok(netlify.includes(`from = "/${page}"`), page)
   }
-  for (const night of VIDEO_NIGHTS) await access(new URL(`../public/nights/night-${night.n}.jpg`, import.meta.url))
+  for (const night of VIDEO_NIGHTS) await access(new URL(`../public/nights/${night.image}`, import.meta.url))
   assert.match(netlify, /from = "\/videos\/\*"\r?\n  to = "\/nights\/:splat"\r?\n  status = 301/)
   assert.ok(app.includes('href="/#story"'))
   assert.ok(!app.includes('href="/sleep-tools/"'))
