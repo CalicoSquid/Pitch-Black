@@ -50,6 +50,7 @@ function fakeBrowser(search = '') {
   const listeners = new Map()
   let nextId = 0
   globalThis.window = {
+    addEventListener() {},
     innerWidth: 3840, innerHeight: 2160, devicePixelRatio: 1,
     location: { search },
     requestAnimationFrame(callback) { nativeFrames.set(++nextId, callback); return nextId },
@@ -117,4 +118,13 @@ test('4K low mode bounds total allocations as layers mount, without changing log
     assert.ok(canvases.slice(1).reduce((sum, c) => sum + c.width * c.height, 0) <= 4_000_000)
     for (const surface of surfaces.slice(1)) surface.dispose()
   } finally { env.cleanup() }
+})
+
+test('the picture rests at 30 frames a second after a few quiet minutes, or at once for Good night', async () => {
+  const { frameRate } = await freshBudget()
+  assert.equal(frameRate(60, 0, false), 60)
+  assert.equal(frameRate(60, 2 * 60_000, false), 60)
+  assert.equal(frameRate(60, 3 * 60_000, false), 30)
+  assert.equal(frameRate(60, 0, true), 30)
+  assert.equal(frameRate(30, 9 * 60_000, true), 30, 'never lower: the weather is stepped for 30')
 })

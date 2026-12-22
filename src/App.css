@@ -632,6 +632,10 @@
   animation: alive-star-twinkle var(--alive-star-twinkle) ease-in-out var(--alive-star-delay) infinite;
 }
 
+/* Nobody is touching the page (canvasBudget): the stars hold still. Twinkling is
+   the most expensive thing on a clear night, and no one is close enough to see. */
+html[data-resting] .alive-night-sky i { animation-play-state: paused; }
+
 @keyframes alive-star-twinkle {
   0%, 100% { opacity: .38; transform: scale(.88); }
   48% { opacity: 1; transform: scale(1.05); }
@@ -1844,6 +1848,13 @@ html[data-render-quality="low"] .utility-panel {
 }
 /* The moon is up from the first frame now: the welcome sits below it, not across it. */
 .first-visit-whisper { top: 66%; }
+/* On a phone it ends above the owl's branch, so the owl that greets a new visitor is seen. */
+@media (max-width: 620px) and (orientation: portrait) {
+  .first-visit-whisper { top: auto; bottom: 34%; transform: translateX(-50%); gap: 7px; }
+}
+@media (max-width: 620px) and (max-height: 620px) and (orientation: portrait) {
+  .first-visit-secondary { display: none; }
+}
 
 /* v2 dock: one small centred pill. The sky chip says what the sky is doing and
    opens the sky picker; Sound and More sit beside it. */
@@ -1865,6 +1876,16 @@ html[data-render-quality="low"] .utility-panel {
   .main-control-dock { width: max-content; max-width: calc(100vw - 24px); }
   .main-control-dock .dock-essentials { gap: 2px; }
   .control-dock button.sky-chip { padding: 0 12px 0 11px; }
+}
+/* Four things on a small phone: give up the padding first, then the weather word. */
+@media (max-width: 430px) {
+  .main-control-dock { max-width: calc(100vw - 12px); }
+  .main-control-dock .dock-essentials { gap: 0; padding-left: 3px; }
+  .main-control-dock .dock-essentials button { min-width: 46px; padding: 0 4px; }
+  .control-dock button.sky-chip { gap: 7px; padding: 0 8px; }
+}
+@media (max-width: 374px) {
+  .control-dock button.sky-chip small { display: none; }
 }
 .utility-panel.sky-panel { width: min(400px, calc(100vw - 24px)); padding: 16px; }
 .sky-panel .utility-section-title { margin-bottom: 10px; }
@@ -1894,3 +1915,60 @@ html[data-embedded] .pitchblack { pointer-events: none; }
   pointer-events: none;
   transition: opacity 1600ms ease;
 }
+
+/* Good night: the world, half as bright, and one quiet question. */
+.good-night-dim {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  background: #000;
+  opacity: .55;
+  pointer-events: none;
+  animation: good-night-fall 5s ease-in-out;
+}
+@keyframes good-night-fall { from { opacity: 0; } }
+.good-night-card {
+  position: absolute;
+  left: 50%;
+  bottom: max(64px, calc(env(safe-area-inset-bottom) + 54px));
+  z-index: 46;
+  width: min(92vw, 420px);
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 2.4s ease;
+}
+.good-night-card.visible { opacity: 1; pointer-events: auto; animation: good-night-arrive 1.4s ease; }
+@keyframes good-night-arrive { from { opacity: 0; } }
+.good-night-card p { margin: 0; }
+.good-night-title { font-size: 19px; letter-spacing: .06em; color: rgba(255,255,255,.56); }
+.good-night-line { font-size: 13px; color: rgba(255,255,255,.42); }
+.good-night-small { font-size: 11px; color: rgba(255,255,255,.26); }
+.good-night-choices { display: flex; justify-content: center; gap: 8px; }
+.good-night-choices button {
+  min-width: 68px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgba(255,255,255,.11);
+  border-radius: 22px;
+  background: rgba(0,0,0,.5);
+  color: rgba(255,255,255,.56);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.good-night-choices button:hover { color: rgba(255,255,255,.78); }
+.good-night-choices button:focus-visible { outline: 1px solid rgba(255,255,255,.3); outline-offset: 2px; }
+@media (max-width: 359px) {
+  .good-night-choices { gap: 5px; }
+  .good-night-choices button { min-width: 62px; padding: 0 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .good-night-dim, .good-night-card, .good-night-card.visible { animation: none; transition-duration: 0ms; }
+}
+html[data-recording] :is(.good-night-dim, .good-night-card) { display: none !important; }

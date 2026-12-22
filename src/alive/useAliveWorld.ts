@@ -5,6 +5,7 @@ import type { RareEventKind, RareEventState } from '../layers/RareEventLayers'
 import { pitchWorld } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
 import { getWorldPlan } from '../world/worldSeed'
+import type { Greeting } from '../ui/useGreeting'
 import { recordSighting } from '../world/nightLog'
 import { christmasSeason, giveOwlHat, OWL_HAT_GAP } from '../world/christmas'
 import {
@@ -127,6 +128,7 @@ export function useAliveWorld({
   const manualStormActiveRef = useRef(manualStormActive)
   const manualMoonVisibleRef = useRef(manualMoonVisible)
   const replayRef = useRef<(event: PlannedEvent) => boolean>(() => false)
+  const greetRef = useRef<(greeting: Greeting) => boolean>(() => false)
 
   // Publish committed controls before scheduler callbacks run.
   useLayoutEffect(() => {
@@ -501,6 +503,41 @@ export function useAliveWorld({
       return false
     }
 
+    // A hello for whoever just opened the page (useGreeting). It gives way to
+    // anything already happening, and it isn't a sighting.
+    greetRef.current = (greeting) => {
+      if (!eventsEnabledRef.current || sceneRef.current === 'ember') return false
+      if (rareEventsRef.current.length > 0 || ambientLifeEventsRef.current.length > 0) return false
+      const shownPhase = currentEventPhase()
+      const now = worldClock.wallNow()
+      const id = -Math.floor(now / 1_000) // the plan's own ids are never negative
+      if (greeting === 'owl' && rareFitsPhase('owl', shownPhase)) {
+        if (christmasSeason(now)) giveOwlHat(id)
+        if (!emitRareEvent('owl', id)) return false
+        plannedEnd.set(id, now + RARE_DURATION.owl)
+        return true
+      }
+      if (skyFitsPhase('shooting-star', shownPhase)) {
+        const direction = Math.random() < 0.5 ? 1 : -1
+        clearRoutineMicroPresentation()
+        return emitSkyEvent({
+          kind: 'shooting-star',
+          startX: direction > 0 ? 14 + Math.random() * 20 : 66 + Math.random() * 20,
+          startY: 8 + Math.random() * 10,
+          travelX: direction * (52 + Math.random() * 20),
+          travelY: 34 + Math.random() * 20,
+          duration: 2_400,
+          direction,
+        }, id)
+      }
+      // Under rain: one silent flash far off, and for a moment the land is there.
+      if (skyFitsPhase('depth-flash', shownPhase)) {
+        clearRoutineMicroPresentation()
+        return emitSkyEvent({ kind: 'depth-flash', duration: 1_200 }, id)
+      }
+      return false
+    }
+
     // Arriving mid-crossing: anything still under way joins in progress.
     const openedAt = worldClock.wallNow()
     for (const event of plan.worldAt(openedAt).active) {
@@ -517,6 +554,7 @@ export function useAliveWorld({
     return () => {
       disposed = true
       replayRef.current = () => false
+      greetRef.current = () => false
       worldClock.clearTimeout(tickTimer)
       worldClock.clearTimeout(microEndTimer)
       worldClock.clearTimeout(ambientExitTimer)
@@ -540,8 +578,12 @@ export function useAliveWorld({
   /** Show one of tonight's moments again, now. False if the screen can't (Pure Black). */
   const replay = useCallback((event: PlannedEvent) => replayRef.current(event), [])
 
+  /** Say hello to someone who just arrived. False if this sky has no room for it. */
+  const greet = useCallback((greeting: Greeting) => greetRef.current(greeting), [])
+
   return {
     replay,
+    greet,
     phase,
     eventPhase,
     weatherSpeed,

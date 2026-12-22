@@ -20,7 +20,9 @@ if (import.meta.env.DEV) {
   }
   void cleanup().catch(() => {})
 } else if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    void navigator.serviceWorker.register('/sw.js')
-  })
+  // This file is imported late, usually after the page's load event has already
+  // gone by, so waiting for it blindly would mean never registering at all.
+  const register = () => { void navigator.serviceWorker.register('/sw.js').catch(() => {}) }
+  if (document.readyState === 'complete') register()
+  else window.addEventListener('load', register, { once: true })
 }

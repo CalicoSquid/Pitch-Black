@@ -97,6 +97,11 @@ function initialize() {
     worldClock.onManualFrame(frame)
     return
   }
+  lastInputAt = realClock.now()
+  const touched = () => { lastInputAt = realClock.now() }
+  for (const input of ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const) {
+    window.addEventListener(input, touched, { capture: true, passive: true })
+  }
   document.addEventListener('visibilitychange', () => {
     resetFrameTiming()
     if (document.visibilityState === 'hidden') {
@@ -163,6 +168,26 @@ export function createCanvasSurface(
   }
 }
 
+// Nobody has touched anything for a while: they are watching from a pillow, or
+// asleep. Fewer frames look the same from there and spare the battery. Not
+// lower than 30: the weather's own steps are sized for it. The page is marked
+// too, so the stars can stop twinkling (App.css), which costs even more.
+const REST_AFTER_MS = 3 * 60_000
+const REST_FPS = 30
+let restAsked = false
+let lastInputAt = 0
+let resting = false
+
+export function frameRate(profileFps: number, sinceInputMs: number, asked: boolean) {
+  return asked || sinceInputMs >= REST_AFTER_MS ? Math.min(profileFps, REST_FPS) : profileFps
+}
+
+/** Good night: rest now, rather than after a few quiet minutes. */
+export function restScene(asked: boolean) {
+  restAsked = asked
+  lastInputAt = realClock.now()
+}
+
 let nextHandle = 0
 let nativeFrame = 0
 let dispatching = false
@@ -199,7 +224,14 @@ function frame(time: number) {
   if (!worldClock.manual && lastNativeTime && time >= settledAt && governor.observe(time - lastNativeTime, lastWorkMs)) publishBudget()
   lastNativeTime = time
   lastWorkMs = 0
-  const interval = 1000 / PROFILES[governor.level].fps
+  const profileFps = PROFILES[governor.level].fps
+  const quietFor = realClock.now() - lastInputAt
+  const nowResting = !worldClock.manual && (restAsked || quietFor >= REST_AFTER_MS)
+  if (nowResting !== resting) {
+    resting = nowResting
+    document.documentElement.toggleAttribute('data-resting', resting)
+  }
+  const interval = 1000 / (worldClock.manual ? profileFps : frameRate(profileFps, quietFor, restAsked))
   // Tolerance avoids accidentally halving frame rate due to timestamp jitter.
   if (time - lastDrawTime >= interval - 0.75) {
     lastDrawTime = time

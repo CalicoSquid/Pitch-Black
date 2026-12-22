@@ -4,7 +4,7 @@ import { useLanternNotes } from './ui/useLanternNotes'
 import { isVisitorsOwnWorld } from './world/worldSeed'
 import { FireBalloonLayer } from './layers/FireBalloonLayer'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Circle, Moon, Snowflake, CloudRain, CloudLightning, Flame, Sparkles, Volume2, VolumeX, Orbit } from 'lucide-react'
+import { Circle, Moon, Snowflake, CloudRain, CloudLightning, MoonStar, Flame, Sparkles, Volume2, VolumeX, Orbit } from 'lucide-react'
 import './App.css'
 import { AliveSkyEvents, ShowerMeteors } from './alive/AliveSkyEvents'
 import { AliveNightSky } from './alive/AliveNightSky'
@@ -39,6 +39,9 @@ import { SnowScene } from './scenes/SnowScene'
 import { WorldBaseScene } from './scenes/WorldBaseScene'
 import { pitchWorld, saveWorld } from './world/worldState'
 import { ClockDisplay } from './ui/ClockDisplay'
+import { GoodNight } from './ui/GoodNight'
+import { useGreeting } from './ui/useGreeting'
+import { restScene } from './rendering/canvasBudget'
 import { SleepTimerDialog } from './ui/SleepTimerDialog'
 import { MorningCardDialog } from './ui/MorningCard'
 import { useMoon } from './ui/useMoon'
@@ -290,6 +293,7 @@ function App() {
   const [sleepTimerEndAt, setSleepTimerEndAt] = useState<number | null>(null)
   const [sleepTimerMinutes, setSleepTimerMinutes] = useState<number | null>(null)
   const [sleepTimerRemaining, setSleepTimerRemaining] = useState(0)
+  const [goodNight, setGoodNight] = useState(false)
   const [keepAwakeAllowed, setKeepAwakeAllowed] = useState(() => {
     try {
       return window.localStorage.getItem(KEEP_AWAKE_STORAGE_KEY) !== '0'
@@ -347,6 +351,7 @@ function App() {
     showerMeteors,
     completeAmbientLifeEvent,
     replay: replayWorldEvent,
+    greet: greetVisitor,
   } = useAliveWorld({
     enabled: testMode === null,
     autonomous: aliveRuntimeOn,
@@ -506,6 +511,8 @@ function App() {
   const keepAwake = wakeLockSupported && testMode === null && !recording && !embedded
     && keepAwakeAllowed && (keepAwakeAsked || (soundOn && !awaitingSoundTap))
 
+  useGreeting(testMode === null && !recording && !embedded && worldEventsActive, firstVisit, greetVisitor)
+
   const dismissFirstVisit = useCallback(() => {
     setFirstVisit(false)
     try {
@@ -531,6 +538,8 @@ function App() {
       window.removeEventListener('keydown', dismiss)
     }
   }, [dismissFirstVisit, firstVisit])
+
+  const wakeFromGoodNight = useCallback(() => setGoodNight(false), [])
 
   useEffect(() => {
     if (!skyOpen) return
@@ -1202,7 +1211,25 @@ function App() {
         : scene === 'ember'
           ? { icon: <Flame size={17} strokeWidth={1.5} />, name: 'Ember', detail: null }
           : { icon: <Circle size={17} strokeWidth={1.5} />, name: blackoutActive ? 'Pure black' : 'Black sky', detail: null }
-  const interfaceAwake = controlsVisible || showUtilities || skyOpen || sunrisePanelOpen || firstVisit
+  // The sunrise alarm outranks Good night: dawn must never come up dimmed.
+  const dawnShowing = sunrise.previewActive || ['dawn', 'holding', 'finishing'].includes(sunrise.runtime.lifecycle)
+  const asleep = goodNight && !dawnShowing
+  useEffect(() => {
+    restScene(asleep)
+    return () => restScene(false)
+  }, [asleep])
+
+  const sayGoodNight = () => {
+    // Muted stays muted: someone may be asleep beside them already.
+    if (soundOn) unlockPitchAudio()
+    setShowUtilities(false)
+    setSkyOpen(false)
+    // A focused button would hold the bar on screen.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    setGoodNight(true)
+  }
+
+  const interfaceAwake = asleep ? false : controlsVisible || showUtilities || skyOpen || sunrisePanelOpen || firstVisit
   const holdAllowed = sharedSkyOn && displayScene !== 'black'
   useEffect(() => {
     holdAllowedRef.current = holdAllowed
@@ -1402,6 +1429,16 @@ function App() {
           className={`hold-glow ${holdGlow.phase}`}
           style={{ left: holdGlow.x, top: holdGlow.y }}
           aria-hidden="true"
+        />
+      )}
+
+      {asleep && (
+        <GoodNight
+          soundOn={soundOn}
+          timerText={sleepTimerActive ? `The sound fades in ${formatSleepRemaining(sleepTimerRemaining)}` : null}
+          screenStaysOn={keepAwake && wakeLockActive}
+          onTimer={(minutes) => { if (minutes === null) cancelSleepTimer(); else setSleepTimer(minutes) }}
+          onWake={wakeFromGoodNight}
         />
       )}
 
@@ -1687,6 +1724,10 @@ function App() {
         <button type="button" className={soundOn ? 'active' : ''} onClick={toggleSound} aria-label={soundOn ? 'Mute nighttime sound' : 'Enable nighttime sound'} aria-pressed={soundOn}>
           {soundOn ? <Volume2 size={17} strokeWidth={1.5} /> : <VolumeX size={17} strokeWidth={1.5} />}
           <span>{soundOn ? 'Sound' : 'Muted'}</span>
+        </button>
+        <button type="button" onClick={sayGoodNight} aria-label="Good night: dim the world and hide the controls">
+          <MoonStar size={17} strokeWidth={1.5} />
+          <span>Good night</span>
         </button>
         <button
           type="button"
