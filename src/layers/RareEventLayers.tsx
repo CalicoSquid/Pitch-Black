@@ -15,7 +15,7 @@ import { holdLandLight } from '../world/landLight'
 import { owlWearsHat } from '../world/christmas'
 import { lakeTopY, owlPerch, shoreCoverY, shoreTrackY } from '../world/distantLandscape'
 
-export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-storm' | 'ground-fog' | 'impossible-star' | 'owl' | 'owl-army' | 'owl-ufo' | 'sleigh' | 'fireworks'
+export type RareEventKind = 'aurora' | 'great-meteor' | 'supernova' | 'distant-storm' | 'ground-fog' | 'impossible-star' | 'owl' | 'owl-army' | 'owl-ufo' | 'sleigh' | 'fireworks' | 'snow-fox'
 
 export type RareEventState = {
   kind: RareEventKind

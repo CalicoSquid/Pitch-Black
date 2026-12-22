@@ -376,3 +376,36 @@ test('seasonal visitors keep to free moments, keep out of storms, and move nothi
   const all = plan.eventsBetween(Date.UTC(2026, 11, 24), Date.UTC(2026, 11, 26))
   assert.equal(new Set(all.map((e) => e.id)).size, all.length)
 })
+
+test('the fox keeps to deep snow and free moments, and moves nothing else', () => {
+  const from = Date.UTC(2026, 11, 23)
+  const isFox = (e) => e.type === 'rare' && e.rare === 'snow-fox'
+  let foxes = 0
+  let snowfalls = 0
+  for (let seed = 11; seed <= 40; seed += 1) {
+    const plan = createWorldPlan({ seed, epoch: Date.UTC(2026, 10, 1) })
+    // A day at a time: one long question only answers for the history the plan keeps.
+    const days = (start, count) => Array.from({ length: count }, (_, day) => plan.eventsBetween(start + day * DAY, start + (day + 1) * DAY)).flat()
+    assert.equal(days(Date.UTC(2026, 11, 1), 22).filter(isFox).length, 0, 'none before he arrived')
+    const events = days(from, 20)
+    for (let w = plan.weatherAt(from); w.startsAt < from + 20 * DAY; w = plan.weatherAt(w.endsAt)) if (w.phase === 'snow' && w.previousPhase !== 'thundersnow') snowfalls += 1
+    assert.equal(new Set(events.map((e) => e.id)).size, events.length)
+    for (const fox of events.filter(isFox)) {
+      foxes += 1
+      assert.equal(plan.weatherAt(fox.at).phase, 'snow')
+      assert.equal(plan.weatherAt(fox.endsAt).phase, 'snow')
+      for (const back of [3, 5, 6.9]) assert.ok(['snow', 'thundersnow'].includes(plan.weatherAt(fox.at - back * MINUTE).phase), 'snow has had time to lie')
+      for (const other of events.filter((e) => e !== fox && isNotable(e))) assert.ok(fox.endsAt <= other.at || fox.at >= other.endsAt)
+    }
+  }
+  const share = foxes / snowfalls
+  assert.ok(share > 0.4 && share < 0.6, `every other snowfall: ${share.toFixed(2)}`)
+})
+
+test('the Christmas video\'s world has no fox until that night is over', () => {
+  const plan = createWorldPlan({ seed: 10, epoch: Date.UTC(2026, 0, 1) })
+  const foxes = []
+  for (let day = Date.UTC(2026, 11, 20); day < Date.UTC(2027, 0, 20); day += DAY) foxes.push(...plan.eventsBetween(day, day + DAY).filter((e) => e.rare === 'snow-fox'))
+  assert.ok(foxes.length > 0)
+  assert.ok(foxes.every((e) => e.at >= Date.UTC(2026, 11, 26)))
+})

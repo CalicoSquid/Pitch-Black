@@ -81,3 +81,8 @@ All shipped audio now has a recorded source. The files are renamed rather than r
 ## Christmas midnight — far-off church bells (2026-12-20)
 
 - Church bells (at the listener's local midnight going into 25 December, `src/audio/christmasBells.ts`, rung by `src/alive/ChristmasBells.tsx`): procedural, synthesised in the browser. Each bell is seven decaying sine partials at church-bell ratios (hum, prime, tierce, quint, nominal, superquint, octave nominal), each paired with a slightly detuned twin for the beating, plus a 30 ms noise strike. Twelve strokes of a low hour bell, then six bells ringing rounds, twelve rows of plain hunt and rounds again (about 80 s). Low-passed at 1.7 kHz for distance, with a 3.6 s procedural noise echo for the hills, panned slightly left. In a recording the strokes sit about 2–3 dB and the peal about 6 dB over a quiet night bed. No recording or third-party source is involved.
+
+## The fox in the snow (2026-12-22)
+
+- Paws, landing, shake and sneeze (`src/layers/snowFoxSound.ts`): generated through the ElevenLabs API (`/v1/sound-generation`, the owner's paid plan), one take each of three prompts. Prompts and masters: `C:/DevAssets/audio/elevenlabs-2026-12-22-tqw/` (`generate.py`, `GENERATION-LOG.md`).
+- Shipped derivative: `public/audio/fox-el-v1.mp3` (6.9 s, 44.1 kHz mono, 96 kbps), a sprite: paws 0-3.2 s, landing 3.6-4.7 s, shake 5.1-5.72 s, sneeze 6.15-6.7 s. Each slice is high-passed at 70 Hz, low-passed (2.2-4.5 kHz), levelled and faded. Rename the file if the offsets change. If it fails to load the fox is silent.

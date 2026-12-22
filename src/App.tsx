@@ -39,6 +39,7 @@ import { SnowScene } from './scenes/SnowScene'
 import { WorldBaseScene } from './scenes/WorldBaseScene'
 import { pitchWorld, saveWorld } from './world/worldState'
 import { ClockDisplay } from './ui/ClockDisplay'
+import { SnowFoxLayer } from './layers/SnowFoxLayer'
 import { GoodNight } from './ui/GoodNight'
 import { useGreeting } from './ui/useGreeting'
 import { restScene } from './rendering/canvasBudget'
@@ -318,6 +319,7 @@ function App() {
   const [testEventId, setTestEventId] = useState(51_100)
   const [completedLanternOwlId, setTestLanternOwlId] = useState<number | null>(null)
   const [testSnowActive, setTestSnowActive] = useState(testMode === 'snow-fade' || testMode === 'snow-drifts')
+  const [snowFoxTest] = useState(() => testMode === 'snow-drifts' && new URLSearchParams(window.location.search).get('fox') === '1')
   const elementsScene = useElementsTest(testMode === 'elements')
   const weatherTest = useWeatherTest(testMode === 'weather', setTestThawSpeed)
   useEffect(() => {
@@ -1256,7 +1258,7 @@ function App() {
     >
       <div className="scene-layer">
         {(aliveRuntimeOn || testMode === 'aurora' || testMode === 'supernova' || testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' || (testMode === 'elements' && elementsScene === 'calm')) && <AliveNightSky phase={testMode === 'train' || testMode === 'lantern' || testMode === 'land' || testMode === 'reveal' || testMode === 'horizon' || testMode === 'cabin' ? 'calm' : alivePhase} />}
-        {worldEventsActive && aliveRareEvents.filter((event) => event.kind !== 'ground-fog' && !isOwlEvent(event.kind)).map((event) => (
+        {worldEventsActive && aliveRareEvents.filter((event) => event.kind !== 'ground-fog' && event.kind !== 'snow-fox' && !isOwlEvent(event.kind)).map((event) => (
           <RareSkyEventLayer
             key={`alive-rare-sky-${event.kind}-${event.id}-${event.replay ?? 0}`}
             event={event}
@@ -1339,6 +1341,10 @@ function App() {
             />
           ))}
           {testFogEvent && <RareGroundEventLayer key={`test-fog-${testFogEvent.id}`} event={testFogEvent} />}
+          {worldEventsActive && aliveRareEvents.filter((event) => event.kind === 'snow-fox').map((event) => (
+            <SnowFoxLayer key={`alive-snow-fox-${event.id}`} id={event.id} soundOn={soundOn} onComplete={completeAliveRareEvent} />
+          ))}
+          {snowFoxTest && <SnowFoxLayer id={2} soundOn={soundOn} repeat />}
           <SnowScene
             active={displayScene === 'snow' || sleetOn}
             sleet={sleetOn}

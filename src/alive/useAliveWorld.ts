@@ -6,6 +6,7 @@ import { pitchWorld } from '../world/worldState'
 import { worldClock } from '../world/worldClock'
 import { getWorldPlan } from '../world/worldSeed'
 import type { Greeting } from '../ui/useGreeting'
+import { findFoxStage } from '../layers/snowFox'
 import { recordSighting } from '../world/nightLog'
 import { christmasSeason, giveOwlHat, OWL_HAT_GAP } from '../world/christmas'
 import {
@@ -57,7 +58,7 @@ const STALE_GRACE = 60 * SECOND
 const EMPTY_ALIVE_LAYERS: LayerState = { moon: false, storm: false, fireflies: false }
 
 function isAliveRareMicroKind(kind: RareEventKind) {
-  return kind === 'distant-storm' || kind === 'ground-fog' || kind === 'impossible-star' || kind === 'owl' || kind === 'owl-army' || kind === 'owl-ufo' || kind === 'sleigh' || kind === 'fireworks'
+  return kind === 'distant-storm' || kind === 'ground-fog' || kind === 'impossible-star' || kind === 'owl' || kind === 'owl-army' || kind === 'owl-ufo' || kind === 'sleigh' || kind === 'fireworks' || kind === 'snow-fox'
 }
 
 function averageSnowDepth() {
@@ -387,6 +388,8 @@ export function useAliveWorld({
       if (event.type === 'rare') {
         if (!rareFitsPhase(event.rare, shownPhase)) return
         if (event.rare === 'ground-fog' && (!autonomousRef.current || pitchWorld.wetness < 0.10)) return
+        // No bank deep enough on this screen (the page only just opened, say): no fox.
+        if (event.rare === 'snow-fox' && !findFoxStage(window.innerWidth)) return
         dressForSeason(event)
         if (emitRareEvent(event.rare, event.id)) {
           plannedEnd.set(event.id, event.endsAt)
@@ -473,6 +476,7 @@ export function useAliveWorld({
       const now = worldClock.wallNow()
       replays += 1
       if (event.type === 'rare') {
+        if (event.rare === 'snow-fox') return false // needs the snow he was in
         rareEventsRef.current = []
         dressForSeason(event)
         if (!emitRareEvent(event.rare, event.id)) return false

@@ -121,6 +121,8 @@ export const RARE_DURATION: Record<RareEventKind, number> = {
   // Seasonal (see seasons.ts)
   sleigh: 24_000,
   fireworks: 84_000,
+  // Deep snow only (see foxFor)
+  'snow-fox': 27_000,
 }
 
 export function isHeroKind(kind: RareEventKind) {
@@ -161,6 +163,7 @@ export function isSeasonalKind(kind: RareEventKind) {
 export function rareFitsPhase(kind: RareEventKind, phase: AlivePhase) {
   if (isHeroKind(kind)) return true
   if (isSeasonalKind(kind)) return !isStormy(phase)
+  if (kind === 'snow-fox') return phase === 'snow'
   if (kind === 'impossible-star') return phase === 'calm' || phase === 'clearing' || phase === 'cold-front'
   if (kind === 'ground-fog') return phase === 'clearing' || phase === 'calm'
   return CLEAR_SKY.has(phase) // owls and the distant storm
@@ -207,6 +210,7 @@ const Stream = {
   EmberBlock: 13,
   // Ids of the calendar's events (each season draws from its own stream, see seasonalFor).
   Season: 14,
+  Fox: 15,
 } as const
 type Stream = typeof Stream[keyof typeof Stream]
 
@@ -291,6 +295,14 @@ const VERY_RARE_TIDES: Record<VeryRareKind, readonly Tide[]> = {
   'owl-ufo': ['lively', 'still'],
 }
 const AIRPLANE_CHANCE = 0.35
+/** Of snowy tides: a fox comes hunting along the drifts. With the short snowfalls left out, that's every other snowfall. */
+const FOX_CHANCE = 0.6
+/** Snow has to have been falling this long: he's only a shape against a deep bank. */
+const FOX_SNOW_BEFORE = 7 * MINUTE
+/** He arrived in the world on this date; nights before it stay as they were. */
+const FOX_FROM = Date.UTC(2026, 11, 23)
+/** Night 10 is the 2026 Christmas video: its world waits until that night is over. */
+const FOX_FROM_NIGHT_10 = Date.UTC(2026, 11, 26)
 const FOG_CHANCE = 0.6
 
 type NotableKind = 'owl' | 'train' | 'lantern' | 'great-meteor' | 'distant-storm' | 'impossible-star'
@@ -643,6 +655,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     microCache.clear()
     meteorCache.clear()
     seasonCache.clear()
+    foxCache.clear()
     lastWeatherPhase = index === 0 ? null : 'calm'
     addCycle(index, startsAt)
   }
@@ -854,6 +867,53 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
     return events
   }
 
+  // --- The fox in the snow -----------------------------------------------------
+  // Placed last, into a gap everything else leaves free, from its own stream,
+  // so he moves nothing that was already in the world.
+
+  const foxCache = new Map<number, PlannedEvent[]>()
+
+  function foxFor(cycle: Cycle): PlannedEvent[] {
+    const cached = foxCache.get(cycle.index)
+    if (cached) return cached
+    const events: PlannedEvent[] = []
+    foxCache.set(cycle.index, events)
+    const from = seed === 10 ? FOX_FROM_NIGHT_10 : FOX_FROM
+    if (cycle.endsAt <= from) return events
+    const rng = rngFor(seed, Stream.Fox, cycle.index)
+    if (!rng.chance(FOX_CHANCE)) return events
+    const duration = RARE_DURATION['snow-fox']
+    const spans: [number, number][] = []
+    let snowingSince = 0
+    cycle.weather.forEach((segment, i) => {
+      const snowing = segment.phase === 'snow' || segment.phase === 'thundersnow'
+      const before = cycle.weather[i - 1]?.phase
+      if (snowing && before !== 'snow' && before !== 'thundersnow') snowingSince = segment.startsAt
+      if (segment.phase !== 'snow') return
+      const a = Math.max(segment.startsAt + 20 * SECOND, snowingSince + FOX_SNOW_BEFORE, from)
+      const b = segment.endsAt - 20 * SECOND - duration
+      if (b > a) spans.push([a, b])
+    })
+    const total = spans.reduce((sum, [a, b]) => sum + (b - a), 0)
+    if (total <= 0) return events
+    const others = [...cycle.events.filter((e) => e.type !== 'sky'), ...seasonalFor(cycle)]
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      let offset = rng.next() * total
+      const span = spans.find(([a, b]) => {
+        if (offset < b - a) return true
+        offset -= b - a
+        return false
+      })
+      if (!span) continue
+      const at = span[0] + offset
+      const endsAt = at + duration
+      if (!others.every((e) => endsAt + MINUTE <= e.at || at >= e.endsAt + MINUTE)) continue
+      events.push({ id: eventId(Stream.Fox, cycle.index, 0), type: 'rare', rare: 'snow-fox', at, endsAt })
+      break
+    }
+    return events
+  }
+
   // --- Forgetting the distant past ------------------------------------------
 
   let furthest = epoch
@@ -868,6 +928,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
         microCache.delete(cycle.index)
         meteorCache.delete(cycle.index)
         seasonCache.delete(cycle.index)
+        foxCache.delete(cycle.index)
       }
       cycles.splice(0, drop)
     }
@@ -889,6 +950,7 @@ export function createWorldPlan({ seed, epoch }: WorldSeed) {
       for (const event of microFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
       for (const event of meteorsFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
       for (const event of seasonalFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
+      for (const event of foxFor(cycle)) if (event.at >= start && event.at < to) found.push(event)
     }
     forget(to)
     return found.sort((a, b) => a.at - b.at || a.id - b.id)

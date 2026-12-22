@@ -11,7 +11,8 @@ function Phrases({ phrases, more, capitalize, onReplay }: { phrases: CardPhrase[
     const text = capitalize && i === 0 ? phrase.text[0].toUpperCase() + phrase.text.slice(1) : phrase.text
     // Very rare sightings glow a little.
     const words = phrase.veryRare ? <em className="morning-card-rare">{text}</em> : text
-    if (!onReplay) return <span key={phrase.kind}>{words}</span>
+    // The fox is only a shape against deep snow, long gone by the morning.
+    if (!onReplay || phrase.kind === 'snow-fox') return <span key={phrase.kind}>{words}</span>
     // An inline span rather than a <button>, which can't wrap mid-phrase: the
     // card stays one flowing sentence.
     return (
