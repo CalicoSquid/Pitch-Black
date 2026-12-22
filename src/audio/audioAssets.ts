@@ -55,7 +55,7 @@ export const EMBER_FIRE_FILE = 'ember-fire-loop.mp3'
 export const SNOW_WIND_FILE = 'snow-wind-loop.mp3'
 
 export const PITCH_AUDIO_BANK = [
-  'night-ambience-crickets-v3.mp3',
+  'night-ambience-crickets-v4.mp3',
   'rain-steady-v2.mp3',
   'rain-heavy-v2.mp3',
   OWL_CALL_FILE,
