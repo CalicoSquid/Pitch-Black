@@ -2,17 +2,19 @@ import assert from 'node:assert/strict'
 import { access, readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from 'node:vm'
+import { VIDEO_NIGHTS } from '../scripts/nights.mjs'
 
 async function text(path) { return readFile(new URL(path, import.meta.url), 'utf8') }
 
 const DOORWAYS = ['rain', 'storm', 'snow', 'fire']
+const NIGHT_PAGES = ['nights', ...VIDEO_NIGHTS.map((night) => `nights/${night.n}`)]
 const OLD_PAGES = ['/rain-sounds', '/black-screen', '/black-screen-for-sleep', '/sleep-tools', '/sleep-timer', '/bedside-clock']
 
 test('the doorway pages are static, canonical, distinct, and open the live world in their weather', async () => {
   await assert.rejects(access(new URL('../public/about/index.html', import.meta.url)))
   const titles = new Set()
   const descriptions = new Set()
-  for (const slug of [...DOORWAYS, 'videos']) {
+  for (const slug of [...DOORWAYS, ...NIGHT_PAGES]) {
     const html = await text(`../${slug}/index.html`)
     assert.match(html, new RegExp(`<link rel="canonical" href="https://thisquiet\\.world/${slug}/"`))
     assert.match(html, /<h1>[^<]+<\/h1>/)
@@ -23,7 +25,7 @@ test('the doorway pages are static, canonical, distinct, and open the live world
     const description = html.match(/<meta name="description" content="([^"]+)"/i)?.[1]
     assert.ok(title && description)
     titles.add(title); descriptions.add(description)
-    if (slug === 'videos') continue
+    if (NIGHT_PAGES.includes(slug)) continue
     assert.ok(html.includes(`<iframe src="/?embed=1&amp;entry=${slug}"`), `${slug} shows its live world`)
     assert.ok(html.includes(`href="/?entry=${slug}"`), `${slug} links into its world`)
     for (const other of DOORWAYS.filter((o) => o !== slug)) assert.ok(html.includes(`href="/${other}/"`), `${slug} links to ${other}`)
@@ -31,8 +33,8 @@ test('the doorway pages are static, canonical, distinct, and open the live world
     const words = html.replace(/<style>[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length
     assert.ok(words > 250, `${slug}: ${words} words`)
   }
-  assert.equal(titles.size, DOORWAYS.length + 1)
-  assert.equal(descriptions.size, DOORWAYS.length + 1)
+  assert.equal(titles.size, DOORWAYS.length + NIGHT_PAGES.length)
+  assert.equal(descriptions.size, DOORWAYS.length + NIGHT_PAGES.length)
 })
 
 test('the homepage tells the story of the world in plain HTML, below the world', async () => {
@@ -52,7 +54,7 @@ test('sitemap, Vite entries, redirects, About and the app agree on the new route
   const [about, sitemap, vite, netlify, app, entry] = await Promise.all([
     text('../about/index.html'), text('../public/sitemap.xml'), text('../vite.config.ts'), text('../netlify.toml'), text('../src/App.tsx'), text('../src/entryIntent.ts'),
   ])
-  for (const route of ['/', ...DOORWAYS.map((s) => `/${s}/`), '/videos/', '/about/']) assert.ok(sitemap.includes(`<loc>https://thisquiet.world${route}</loc>`), route)
+  for (const route of ['/', ...DOORWAYS.map((s) => `/${s}/`), ...NIGHT_PAGES.map((s) => `/${s}/`), '/about/']) assert.ok(sitemap.includes(`<loc>https://thisquiet.world${route}</loc>`), route)
   for (const old of OLD_PAGES) {
     assert.ok(!sitemap.includes(old), `sitemap drops ${old}`)
     assert.ok(!about.includes(`href="${old}`), `About drops ${old}`)
@@ -67,6 +69,12 @@ test('sitemap, Vite entries, redirects, About and the app agree on the new route
     assert.ok(about.includes(`href="/${slug}/"`))
     assert.ok(netlify.includes(`from = "/${slug}"`))
   }
+  for (const page of NIGHT_PAGES) {
+    assert.ok(vite.includes(`'${page}/index.html'`), page)
+    assert.ok(netlify.includes(`from = "/${page}"`), page)
+  }
+  for (const night of VIDEO_NIGHTS) await access(new URL(`../public/nights/night-${night.n}.jpg`, import.meta.url))
+  assert.match(netlify, /from = "\/videos\/\*"\r?\n  to = "\/nights\/:splat"\r?\n  status = 301/)
   assert.ok(app.includes('href="/#story"'))
   assert.ok(!app.includes('href="/sleep-tools/"'))
   assert.ok(app.includes("entryMode === 'sleep-timer'"))
@@ -75,7 +83,7 @@ test('sitemap, Vite entries, redirects, About and the app agree on the new route
 
 test('service worker gives every static page its own cache key and never falls back to home for those routes', async () => {
   const sw = await text('../public/sw.js')
-  for (const route of ['/about/', ...DOORWAYS.map((s) => `/${s}/`), '/videos/']) {
+  for (const route of ['/about/', ...DOORWAYS.map((s) => `/${s}/`), ...NIGHT_PAGES.map((s) => `/${s}/`)]) {
     assert.ok(sw.includes(`['${route}', '${route}']`))
   }
   for (const old of OLD_PAGES) assert.ok(!sw.includes(`'${old}/'`), `worker forgets ${old}`)
@@ -162,7 +170,7 @@ test('slashless static navigations cache under their canonical page key, never /
   const fetchHandler = handlers.get('fetch')
   assert.equal(typeof fetchHandler, 'function')
 
-  for (const route of ['/about', '/rain', '/storm', '/snow', '/fire', '/videos']) {
+  for (const route of ['/about', '/rain', '/storm', '/snow', '/fire', ...NIGHT_PAGES.map((s) => `/${s}`)]) {
     writes.length = 0
     const waits = []
     let responsePromise

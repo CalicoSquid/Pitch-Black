@@ -31,7 +31,8 @@ export const NIGHTS = [
       ['The rest of the night carries on', 'Holding the rain doesn’t stop the world. The night train still runs along the far shore, someone may pass by with a lantern, and in the morning a card tells you what happened while you slept.'],
       ['Rain, or something else?', 'Want thunder with it? Try the <a href="/storm/">storm night</a>. Rather the weather came and went on its own? <a href="/">Open the world as it is</a>, and rain will come round in its own time.'],
     ],
-    video: true,
+    video: 18,
+    videoText: 'A 12-hour night with rain and snow',
   },
   {
     slug: 'storm',
@@ -47,7 +48,7 @@ export const NIGHTS = [
       ['The rest of the night carries on', 'The storm stays as long as you keep it. Underneath, the world goes on with its own night. Someone may still be out with a lantern, and in the morning a card tells you what the world got up to while you slept.'],
       ['Too much thunder?', 'The <a href="/rain/">rain night</a> is the same rain without the storm. Or <a href="/">open the world as it is</a>, and storms will come and go on their own.'],
     ],
-    video: false,
+    video: null,
   },
   {
     slug: 'snow',
@@ -63,7 +64,8 @@ export const NIGHTS = [
       ['The rest of the night carries on', 'Owls don’t mind the snow: one may watch from the oak. The night train still runs along the far shore. In the morning, a card tells you what happened while you slept.'],
       ['Snow, or something else?', 'In the world’s own nights, snow sometimes turns to sleet, or thunder rumbles in it. <a href="/">Open the world as it is</a> to let the weather do what it likes, or try the <a href="/fire/">fire night</a> for something warmer.'],
     ],
-    video: true,
+    video: 10,
+    videoText: 'Christmas Eve: 12 hours of snow',
   },
   {
     slug: 'fire',
@@ -79,7 +81,7 @@ export const NIGHTS = [
       ['A whole world, not a loop', 'Fire is one of the world’s three elements, with rain and snow. While it burns, an owl might watch from the oak, and a night train might pass along the far shore. In the morning, a card tells you what you missed.'],
       ['Fire, or something else?', 'In the world’s own nights, the fire burns out by itself, or rain arrives and puts it out with a hiss. <a href="/">Open the world as it is</a> to see what yours does tonight.'],
     ],
-    video: false,
+    video: null,
   },
 ]
 
@@ -182,7 +184,7 @@ ${JSON.stringify(jsonLd, null, 2).replace(/^/gm, '    ')}
 ${night.sections.map(([heading, body]) => `    <h2>${heading}</h2>\n    <p>${body}</p>`).join('\n')}
     <h2>Sleeping with it</h2>
     <p>Turn the sound on and set it lower than you think: it should sit just under the room’s own noise. The sleep timer in the More menu fades it out after 30 minutes, 1, 2 or 4 hours, or you can leave it running all night. The screen is dark enough for a phone by the bed, and on a TV it fills a dark room with almost nothing. It’s free, with no ads and no account.</p>
-    <p class="links"><a href="/?entry=${night.slug}">Open the ${night.slug} night →</a>${night.video ? '<a href="/videos/">A 12-hour night with rain and snow</a>' : '<a href="/videos/">12-hour nights on YouTube</a>'}</p>
+    <p class="links"><a href="/?entry=${night.slug}">Open the ${night.slug} night →</a>${night.video ? `<a href="/nights/${night.video}/">${night.videoText}</a>` : '<a href="/nights/">12-hour nights on YouTube</a>'}</p>
     <p class="others">Other nights: ${others.map((other) => `<a href="/${other.slug}/">${other.slug}</a>`).join(' · ')}</p>
     <footer><a href="/">This Quiet World</a> · <a href="/#story">What is this place?</a> · <a href="/about/">About</a></footer>
   </main>

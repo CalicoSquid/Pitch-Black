@@ -15,6 +15,7 @@
     "check": "npm run lint && npm test && npm run build",
     "seasons": "node scripts/seasons.mjs",
     "doorways": "node scripts/doorways.mjs",
+    "nights": "node scripts/nights.mjs",
     "indexnow": "node scripts/indexnow.mjs"
   },
   "dependencies": {

@@ -20,7 +20,18 @@
     <loc>https://thisquiet.world/fire/</loc>
     <lastmod>2026-12-20</lastmod>
   </url>
-  <url><loc>https://thisquiet.world/videos/</loc><lastmod>2026-12-19</lastmod></url>
+  <url>
+    <loc>https://thisquiet.world/nights/</loc>
+    <lastmod>2026-12-22</lastmod>
+  </url>
+  <url>
+    <loc>https://thisquiet.world/nights/10/</loc>
+    <lastmod>2026-12-22</lastmod>
+  </url>
+  <url>
+    <loc>https://thisquiet.world/nights/18/</loc>
+    <lastmod>2026-12-22</lastmod>
+  </url>
   <url>
     <loc>https://thisquiet.world/about/</loc>
     <lastmod>2026-12-20</lastmod>

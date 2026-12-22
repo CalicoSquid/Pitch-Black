@@ -224,13 +224,40 @@
   status = 301
   force = true
 
+# The nights: one page per video, in place of the old videos page
 [[redirects]]
-  from = "/videos"
-  to = "/videos/"
+  from = "/videos/*"
+  to = "/nights/:splat"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/nights"
+  to = "/nights/"
   status = 301
 
 [[redirects]]
-  from = "/videos/index.html"
-  to = "/videos/"
+  from = "/nights/index.html"
+  to = "/nights/"
+  status = 301
+
+[[redirects]]
+  from = "/nights/10"
+  to = "/nights/10/"
+  status = 301
+
+[[redirects]]
+  from = "/nights/10/index.html"
+  to = "/nights/10/"
+  status = 301
+
+[[redirects]]
+  from = "/nights/18"
+  to = "/nights/18/"
+  status = 301
+
+[[redirects]]
+  from = "/nights/18/index.html"
+  to = "/nights/18/"
   status = 301
 
